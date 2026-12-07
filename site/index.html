@@ -32,7 +32,7 @@
       <a href="#features">Features</a>
       <a href="#docs">Docs</a>
       <a href="#howto">How-tos</a>
-      <a class="nav-cta" href="https://github.com/deepskpathak/orchestra">GitHub ↗</a>
+      <a class="nav-cta" href="https://github.com/LostFloppy-Org/orchestra">GitHub ↗</a>
     </nav>
   </header>
 
@@ -240,7 +240,7 @@
           <div class="step-body">
             <h3>Try the demo. No tokens spent.</h3>
             <p>Runs the full pipeline with a simulated runner in a temporary repo.</p>
-            <div class="code"><button class="copy" aria-label="Copy command">Copy</button><pre><code>git clone https://github.com/deepskpathak/orchestra
+            <div class="code"><button class="copy" aria-label="Copy command">Copy</button><pre><code>git clone https://github.com/LostFloppy-Org/orchestra
 cd orchestra
 node bin/orchestra.ts demo</code></pre></div>
           </div>
@@ -306,7 +306,7 @@ git merge orchestra/&lt;run&gt;/integration</code></pre></div>
             <input id="cmd-search" type="search" placeholder="Filter commands… try “evolve” or “sandbox”" autocomplete="off">
           </div>
           <div class="cmd-table" id="cmd-table" role="list"></div>
-          <p class="panel-foot">Inside Claude Code, the plugin adds <code>/orchestra:setup</code>, <code>/orchestra:run</code>, <code>/orchestra:serve</code>, <code>/orchestra:status</code>, <code>/orchestra:stats</code>, <code>/orchestra:bench</code> and <code>/orchestra:evolve</code>. Full reference: <a href="https://github.com/deepskpathak/orchestra#commands">README › Commands</a>.</p>
+          <p class="panel-foot">Inside Claude Code, the plugin adds <code>/orchestra:setup</code>, <code>/orchestra:run</code>, <code>/orchestra:serve</code>, <code>/orchestra:status</code>, <code>/orchestra:stats</code>, <code>/orchestra:bench</code> and <code>/orchestra:evolve</code>. Full reference: <a href="https://github.com/LostFloppy-Org/orchestra#commands">README › Commands</a>.</p>
         </div>
 
         <div class="tab-panel" role="tabpanel" id="panel-arch" aria-labelledby="tab-arch" hidden>
@@ -335,7 +335,7 @@ planner ─► task graph + hidden scenarios
                                     └─► repair notes ─► next attempt
   │
 librarian ─► learnings (read by the next run)</pre>
-              <a class="doc-link" href="https://github.com/deepskpathak/orchestra/blob/main/docs/architecture.md">Read the architecture guide →</a>
+              <a class="doc-link" href="https://github.com/LostFloppy-Org/orchestra/blob/main/docs/architecture.md">Read the architecture guide →</a>
             </div>
           </div>
         </div>
@@ -358,7 +358,7 @@ orchestra learnings   <span class="c"># what this repo taught it</span>
 orchestra evolve      <span class="c"># propose, eval, maybe promote</span>
 orchestra promote v1  <span class="c"># roll back any time</span></code></pre></div>
               <p class="note">Evolution reruns past goals, so it costs roughly <code>sample × 2</code> runs. Tune <code>evolve.sample</code>, <code>evolve.every</code> and <code>evolve.candidates</code>.</p>
-              <a class="doc-link" href="https://github.com/deepskpathak/orchestra/blob/main/docs/self-improvement.md">Read the self-improvement guide →</a>
+              <a class="doc-link" href="https://github.com/LostFloppy-Org/orchestra/blob/main/docs/self-improvement.md">Read the self-improvement guide →</a>
             </div>
           </div>
         </div>
@@ -371,7 +371,7 @@ orchestra promote v1  <span class="c"># roll back any time</span></code></pre></
             <div class="dash-card"><h4>Web dashboard</h4><code>orchestra serve</code><p>Read-only, localhost port 4317 by default. Diffs, logs, past runs.</p></div>
             <div class="dash-card"><h4>Statusline</h4><code>orchestra statusline</code><p>An always-visible summary inside Claude Code.</p></div>
           </div>
-          <a class="doc-link" href="https://github.com/deepskpathak/orchestra/blob/main/docs/dashboards.md">Read the dashboards guide →</a>
+          <a class="doc-link" href="https://github.com/LostFloppy-Org/orchestra/blob/main/docs/dashboards.md">Read the dashboards guide →</a>
         </div>
 
         <div class="tab-panel" role="tabpanel" id="panel-iso" aria-labelledby="tab-iso" hidden>
@@ -393,7 +393,7 @@ orchestra promote v1  <span class="c"># roll back any time</span></code></pre></
               <div class="code"><button class="copy" aria-label="Copy command">Copy</button><pre><code>orchestra run "&lt;goal&gt;" --sandbox auto
 orchestra run "&lt;goal&gt;" --sandbox docker --gvisor
 orchestra run "&lt;goal&gt;" --unattended</code></pre></div>
-              <a class="doc-link" href="https://github.com/deepskpathak/orchestra/blob/main/docs/isolation.md">Read the isolation guide →</a>
+              <a class="doc-link" href="https://github.com/LostFloppy-Org/orchestra/blob/main/docs/isolation.md">Read the isolation guide →</a>
             </div>
           </div>
         </div>
@@ -408,7 +408,7 @@ orchestra run "&lt;goal&gt;" --unattended</code></pre></div>
             <div class="cfg-row"><code>verification.*</code><span>off</span><p>Judge panel, agentic judge, acceptance contracts, oracles, mutation score.</p></div>
             <div class="cfg-row"><code>sandbox.allowedHosts</code><span>[]</span><p>Extra hosts sandboxed workers may reach (the model API is always allowed).</p></div>
           </div>
-          <a class="doc-link" href="https://github.com/deepskpathak/orchestra/blob/main/docs/configuration.md">Full configuration reference →</a>
+          <a class="doc-link" href="https://github.com/LostFloppy-Org/orchestra/blob/main/docs/configuration.md">Full configuration reference →</a>
         </div>
       </div>
     </section>
@@ -492,7 +492,7 @@ orchestra resume &lt;runId&gt;</code></pre></div>
             <p>The bench suite runs arms × goals × repeats with hidden checks and paired statistics.</p>
             <div class="code"><button class="copy" aria-label="Copy command">Copy</button><pre><code>orchestra bench --verify-oracles
 orchestra bench --ablations</code></pre></div>
-            <a class="doc-link" href="https://github.com/deepskpathak/orchestra/blob/main/docs/bench.md">Benchmark guide →</a>
+            <a class="doc-link" href="https://github.com/LostFloppy-Org/orchestra/blob/main/docs/bench.md">Benchmark guide →</a>
           </div>
         </details>
       </div>
@@ -516,9 +516,9 @@ orchestra bench --ablations</code></pre></div>
           </ul>
         </div>
         <p class="status-links">
-          <a href="https://github.com/deepskpathak/orchestra/blob/main/docs/status.md">Project status</a>
-          <a href="https://github.com/deepskpathak/orchestra/blob/main/docs/whitepaper-orchestra.md">Whitepaper</a>
-          <a href="https://github.com/deepskpathak/orchestra/blob/main/CHANGELOG.md">Changelog</a>
+          <a href="https://github.com/LostFloppy-Org/orchestra/blob/main/docs/status.md">Project status</a>
+          <a href="https://github.com/LostFloppy-Org/orchestra/blob/main/docs/whitepaper-orchestra.md">Whitepaper</a>
+          <a href="https://github.com/LostFloppy-Org/orchestra/blob/main/CHANGELOG.md">Changelog</a>
         </p>
       </div>
     </section>
@@ -528,8 +528,8 @@ orchestra bench --ablations</code></pre></div>
       <p class="movement"><span>𝄐</span> Finale</p>
       <h2 id="finale-title">Raise the baton.</h2>
       <div class="hero-actions center">
-        <a class="btn btn-primary" href="https://github.com/deepskpathak/orchestra">Get Orchestra on GitHub</a>
-        <a class="btn btn-ghost" href="https://github.com/deepskpathak/orchestra/blob/main/docs/getting-started.md">Getting started guide</a>
+        <a class="btn btn-primary" href="https://github.com/LostFloppy-Org/orchestra">Get Orchestra on GitHub</a>
+        <a class="btn btn-ghost" href="https://github.com/LostFloppy-Org/orchestra/blob/main/docs/getting-started.md">Getting started guide</a>
       </div>
     </section>
   </main>
@@ -537,9 +537,9 @@ orchestra bench --ablations</code></pre></div>
   <footer class="footer">
     <div><span class="brand-mark" aria-hidden="true">♫</span> Orchestra · MIT License · Built on Claude Code</div>
     <nav aria-label="Footer">
-      <a href="https://github.com/deepskpathak/orchestra/blob/main/CONTRIBUTING.md">Contributing</a>
-      <a href="https://github.com/deepskpathak/orchestra/blob/main/SECURITY.md">Security</a>
-      <a href="https://github.com/deepskpathak/orchestra/blob/main/docs/blog/orchestra-substack-post.md">Blog</a>
+      <a href="https://github.com/LostFloppy-Org/orchestra/blob/main/CONTRIBUTING.md">Contributing</a>
+      <a href="https://github.com/LostFloppy-Org/orchestra/blob/main/SECURITY.md">Security</a>
+      <a href="https://github.com/LostFloppy-Org/orchestra/blob/main/docs/blog/orchestra-substack-post.md">Blog</a>
     </nav>
   </footer>
 

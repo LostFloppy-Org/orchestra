@@ -421,7 +421,7 @@
     s += txt(480, 222 + rise, '♫', { anchor: 'middle', size: 58, fill: C.brass, font: SERIF, opacity: k });
     s += txt(480, 292 + rise, 'Orchestra', { anchor: 'middle', size: 62, fill: C.ivory, font: SERIF, weight: 500, opacity: k });
     s += txt(480, 336 + rise, 'You bring the goal. The factory plays it.', { anchor: 'middle', size: 22, italic: true, fill: C.brass2, font: SERIF, opacity: p(t, 59, 60) });
-    s += txt(480, 392 + rise, 'github.com/deepskpathak/orchestra', { anchor: 'middle', size: 14, fill: C.muted, font: MONO, opacity: p(t, 59.6, 60.6) });
+    s += txt(480, 392 + rise, 'github.com/LostFloppy-Org/orchestra', { anchor: 'middle', size: 14, fill: C.muted, font: MONO, opacity: p(t, 59.6, 60.6) });
     return s;
   }
 

@@ -507,11 +507,13 @@ orchestra bench --ablations</code></pre></div>
           <ul class="ticks">
             <li>The full test suite runs against a simulator, no model calls.</li>
             <li>Real end-to-end runs with the Claude Code sandbox merged 2 of 2 and 3 of 3 tasks, at $3.04 and $4.52.</li>
+            <li>Real workers have run under all three sandbox backends: Claude Code, srt and docker.</li>
+            <li><code>runBudgetUsd</code> is a ceiling on the whole run's spend, not only a stop on dispatch.</li>
             <li>Every new capability is opt-in and off by default.</li>
           </ul>
           <ul class="ticks ticks-open">
-            <li>Some sandbox backends (srt, docker, sandbox-exec) have not run a real worker yet.</li>
-            <li>Most research hypotheses are built but unmeasured.</li>
+            <li>gVisor has not been tried.</li>
+            <li>H2 (verification) and H4 (cost) were measured and are not supported. H3 and H5 to H8 are unmeasured.</li>
             <li>No harness variant has been promoted from a real gain yet.</li>
           </ul>
         </div>

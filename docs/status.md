@@ -18,10 +18,10 @@ Every milestone in the [Closing the gaps](research/closing-the-gaps.md) plan is 
 
 Each milestone went through its own branch, a code review with one fix commit per finding, the smoke test (`npm run demo`, 4 of 4 tasks merged) and a CI-gated merge. Orchestra built most of each milestone itself. For M3, M4 and M6 it landed 6 of 8 or 9 tasks, and the rest were finished by hand; the PR bodies say which.
 
-## Since 0.8.0 (2026-11-25)
+## 0.9.0 (released 2026-12-09)
 
 - **Repository moved** to [LostFloppy-Org/orchestra](https://github.com/LostFloppy-Org/orchestra) on 2026-12-07. Links in the README, docs and site point there (#137). GitHub redirects the old URLs.
-- **Merged since 0.8.0** (all unreleased, see `CHANGELOG.md` [Unreleased]): the GitHub Pages site in `site/` (#87), and on 2026-11-28:
+- **Merged since 0.8.0** and released as 0.9.0 (see `CHANGELOG.md` [0.9.0]): the GitHub Pages site in `site/` (#87), and on 2026-11-28:
   - #122 fixes judge calibration, which read `passThreshold` from the wrong config, so `orchestra stats` and the `evolve.minJudgeAgreement` gate counted every judge verdict as a fail.
   - #120 makes bench rows record `verificationModes` and, when a check fails, `checkOutput`.
   - #121 builds the sandbox pre-flight probes through the worker code path and adds an argv check for the claude backend.
@@ -152,11 +152,12 @@ Done on 2026-12-07: the repository moved to LostFloppy-Org (#137), and merged br
 
 Decided on 2026-12-09: H2 is not measured on this suite; the cascade-based H2 run will not happen.
 
+Released as 0.9.0 on 2026-12-09.
+
 Recommendations, in priority order:
 
 1. **Rerun H4 with interleaved arms** (#133) if the cost question still matters. The cache confound limits what the 2026-11-28 result says.
-2. **Cut a release.** `main` holds a large unreleased set (the run spend ceiling, bench changes, pre-flight fixes) on top of 0.8.0.
-3. **Add the bench row fields that H5 to H8 need** (merge wait, worker tokens, footprint recall), the composite goals for H5 and a larger fixture for H6 to H8.
-4. **H1 and H3:** check the archives again after the next promotion.
-5. **Make the M6 batch-merge interleaving test deterministic** if it flakes in CI.
-6. **Choose between the W8 and W10 epics** and review #88, open since 2026-10-28.
+2. **Add the bench row fields that H5 to H8 need** (merge wait, worker tokens, footprint recall), the composite goals for H5 and a larger fixture for H6 to H8.
+3. **H1 and H3:** check the archives again after the next promotion.
+4. **Make the M6 batch-merge interleaving test deterministic** if it flakes in CI.
+5. **Choose between the W8 and W10 epics** and review #88, open since 2026-10-28.

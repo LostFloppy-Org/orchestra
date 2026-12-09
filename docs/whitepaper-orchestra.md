@@ -1,6 +1,6 @@
 # Orchestra: A Self-Improving Multi-Agent Software Factory with Hidden Verification
 
-**Whitepaper, describing Orchestra version 0.8.0, which includes the M1 to M6 work** (`package.json`, `CHANGELOG.md` [0.8.0]). Written 2026-10-22, updated 2026-11-25 for 0.8.0 and the first real runs, and on 2026-12-08 and 2026-12-09 for the November measurements and the H2 decision in `docs/status.md`.
+**Whitepaper, describing Orchestra version 0.9.0, which includes the M1 to M6 work** (`package.json`, `CHANGELOG.md` [0.9.0]). Written 2026-10-22, updated 2026-11-25 for 0.8.0 and the first real runs, and on 2026-12-08 and 2026-12-09 for the November measurements and the H2 decision in `docs/status.md`.
 
 Every statement about Orchestra below points to a file in this repository. Statements about outside work are marked `(unverified)` when they could not be confirmed while writing. **This paper reports no benchmark results.** The repo contains no benchmark of Orchestra against other systems, and none is claimed here (see [section 7](#7-methodology) and [section 8](#8-limitations)). The only measurements are a handful of real end-to-end runs and small preregistered bench runs for H2 and H4, reported in [section 7.3](#73-first-real-runs-and-the-h1-and-h2-first-look) and [section 7.4](#74-measurements-since-080). They are too small to support a performance claim.
 
@@ -67,7 +67,7 @@ The conductor (`src/conductor.ts`) sequences plan, build, verify, merge and lear
 
 ### 3.3 Task lifecycle
 
-Task states are `pending`, `running`, `judging`, `repair`, `merging`, `merged`, `failed` and `blocked` (`docs/architecture.md`, `src/types.ts`). Tasks start in dependency order, up to `concurrency` at a time (default 3), until `runBudgetUsd` (default 20) is spent (`docs/configuration.md`). After 0.8.0 (unreleased) the cap became a ceiling on the whole run: each session's cap, the planner, judge and librarian included, is cut to what is left after spend so far and the caps of sessions in flight, and the claude pre-flight probes count against it. In 0.8.0 it only stopped new tasks, so runs spent past it. A task passes only if the judge says pass, the score is at least `passThreshold` (default 0.75), and any `testCommand` did not fail. After `maxAttempts` (default 3) a task is `failed`, and its dependents become `blocked`.
+Task states are `pending`, `running`, `judging`, `repair`, `merging`, `merged`, `failed` and `blocked` (`docs/architecture.md`, `src/types.ts`). Tasks start in dependency order, up to `concurrency` at a time (default 3), until `runBudgetUsd` (default 20) is spent (`docs/configuration.md`). In 0.9.0 the cap became a ceiling on the whole run: each session's cap, the planner, judge and librarian included, is cut to what is left after spend so far and the caps of sessions in flight, and the claude pre-flight probes count against it. In 0.8.0 it only stopped new tasks, so runs spent past it. A task passes only if the judge says pass, the score is at least `passThreshold` (default 0.75), and any `testCommand` did not fail. After `maxAttempts` (default 3) a task is `failed`, and its dependents become `blocked`.
 
 ### 3.4 Merge queue
 

@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-09
+
 ### Added
 
 - The `claude` sandbox pre-flight probe now checks argv pass-through: the Bash command it asks the model to run carries `--settings <json> -p <prompt>` trailing arguments, and the probe script fails pre-flight if they do not arrive byte for byte.
@@ -243,7 +245,8 @@ First release.
 - **Simulated runner** for tests and `orchestra demo`.
 - **Read-only web dashboard**: `orchestra serve` and `orchestra run --serve`. A dependency-free `node:http` server on `127.0.0.1` streams `run.json` and `events.jsonl` over SSE to a single-file HTML page, with task detail (verdict, diff, agent log tails) and an `/orchestra:serve` skill.
 
-[Unreleased]: https://github.com/LostFloppy-Org/orchestra/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/LostFloppy-Org/orchestra/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/LostFloppy-Org/orchestra/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/LostFloppy-Org/orchestra/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/LostFloppy-Org/orchestra/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/LostFloppy-Org/orchestra/compare/v0.6.0...v0.6.1

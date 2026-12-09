@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { containerEnvNames, dockerArgs, hostUser, DEFAULT_IMAGE } from './container.ts';
 import { claudeCode } from './runtimes/claude-code.ts';
-import { makeRuntimeRunner } from './runtimes/session.ts';
+import { spawnSession } from './runtimes/session.ts';
 import { srtArgs, srtSandboxSettings, type SandboxPolicy } from './sandbox.ts';
 import type { Role, WorkerOutcome } from './types.ts';
 
@@ -115,7 +115,9 @@ export function wrapCommand(sandbox: AgentSandbox | undefined, cwd: string, env:
   return { command: program, args: innerArgs };
 }
 
-export const makeClaudeRunner = (spawnFn: SpawnFn = spawn): Runner => makeRuntimeRunner(claudeCode, spawnFn);
+// The runtime bindings are read per call, not at load: agent.ts and src/runtimes/* import each other, and
+// `claudeRunner` below is built at load, so touching them here would crash when a runtime module loads first.
+export const makeClaudeRunner = (spawnFn: SpawnFn = spawn): Runner => (req) => spawnSession(claudeCode, req, spawnFn);
 
 export const claudeRunner: Runner = makeClaudeRunner();
 

@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { PACKAGE_ROOT } from '../src/harness.ts';
 import { buildArgs, type AgentRequest, type SpawnFn } from '../src/agent.ts';
 import { claudeCode } from '../src/runtimes/claude-code.ts';
 import { makeRuntimeRunner } from '../src/runtimes/session.ts';
@@ -59,4 +62,12 @@ test('parser: tool_use calls onAction with summarizeTool text and counts tools',
   assert.equal(res.ok, true);
   assert.deepEqual(actions, ['Read a.ts']);
   assert.deepEqual(res.toolCounts, { Read: 1 });
+});
+
+// A runtime module loaded before agent.ts must not crash on the agent.ts <-> runtimes import cycle.
+test('import: runtime modules load as the entry module', () => {
+  for (const mod of ['src/runtimes/claude-code.ts', 'src/runtimes/session.ts']) {
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(join(PACKAGE_ROOT, mod))})`], { encoding: 'utf8' });
+    assert.equal(r.status, 0, `${mod}: ${r.stderr}`);
+  }
 });

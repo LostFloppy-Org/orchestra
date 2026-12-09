@@ -25,6 +25,13 @@
 
 Spec section 4 (neutral tool names and neutral `toolCounts`) is **moved to the phase 4 plan**. Reason: cache discipline sorts `allowedTools` (`src/conductor.ts:1000`), so renaming tools in `AgentRequest` reorders the Claude argv and breaks the "no behaviour change" promise. Phase 1 treats the existing Claude-style names in `AgentRequest` as Orchestra's canonical tool vocabulary; the first non-Claude adapter maps from them.
 
+Also not in this plan, although spec phase 1 lists them (found by the final review, 2026-12-09):
+
+- **Fake adapter:** the simulator stays a raw `Runner` mapped to `claude-code`. Moves to the phase 2 plan, where the conformance suite needs configurable capabilities.
+- **Adapter registry:** the router has a fixed runtime list. Moves to the phase 3 plan, which adds detection.
+- **Tiers instead of literal model names** in `harness/v1/config.json`, `judgeTiers.cheapModel` and `scorer/config.json`: not done, because this plan does not edit `harness/v1` or `scorer/`. `judgeTiers.cheapModel` moves to phase 5 (routing); the harness and scorer changes move to phase 7 (candidate harness `v2`, scorer preference list).
+- **Adapter interface:** phase 1 ships `argv` and `parser` only. `build` with `env` and `files`, `detect`, `probe`, `classifyError` and `fixHint` are added by the phases that use them (2 and 3).
+
 ## Review Focus
 
 1. **User config with legacy keys:** `.orchestra/config.json` with `"provider": "claude"` keeps working; `"provider": "nope"` still fails with `unknown model provider "nope"`. Test in Task 5.

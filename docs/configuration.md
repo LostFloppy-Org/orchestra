@@ -173,7 +173,8 @@ All off by default. Each object is merged key by key, so a partial block keeps t
 | `bestOfN.n` | number | `2` | Samples per attempt. |
 | `cache.discipline.enabled` | boolean | `false` | Sibling worker requests carry the same sorted `allowedTools`, the same system prompt and the same prompt prefix (no per-task lesson ordering). |
 | `cache.discipline.warmFirst` | boolean | `true` | With discipline on, start one worker and wait for its first action before fanning out the rest. |
-| `provider` | string | `claude` | Model provider adapter (`src/provider.ts`). `claude` wraps the `claude -p` runner with no behaviour change; any other value is rejected. |
+| `provider` | string | `claude` | Legacy name for the primary runtime. `claude`, `anthropic` and `claude-code` all mean Claude Code (`claude -p`); any other value is rejected. Ignored when `runtimes.order` is set. |
+| `runtimes.order` | string[] | unset | Primary runtime first (W8, `src/runtimes/router.ts`). `claude-code` is the only runtime so far; other names are rejected. Unset falls back to `provider`. |
 
 The share of input tokens served from the prompt cache is recorded as `Run.cacheReadShare` and in the `run.end` event whenever the agent calls reported token usage.
 

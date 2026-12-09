@@ -27,3 +27,7 @@ test('router: passes the identical request to the primary runner', async () => {
 test('router: missing runner', () => {
   assert.throws(() => createRouter({}, {}), /no runner for runtime "claude-code"/);
 });
+
+test('primaryRuntime: runtimes.order must be a list', () => {
+  assert.throws(() => primaryRuntime({ runtimes: { order: 'claude-code' as unknown as string[] } }), /runtimes\.order must be a list of runtime names/);
+});

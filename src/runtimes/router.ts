@@ -26,7 +26,9 @@ function toRuntime(name: string): RuntimeId {
 
 // Primary runtime: `runtimes.order[0]` if set, else the legacy `provider` key, else claude-code.
 export function primaryRuntime(cfg: RouterConfig): RuntimeId {
-  const first = cfg.runtimes?.order?.[0];
+  const order = cfg.runtimes?.order;
+  if (order !== undefined && !Array.isArray(order)) throw new Error('runtimes.order must be a list of runtime names, for example ["claude-code"]');
+  const first = order?.[0];
   if (first !== undefined) return toRuntime(first);
   if (cfg.provider !== undefined) return toRuntime(cfg.provider);
   return 'claude-code';

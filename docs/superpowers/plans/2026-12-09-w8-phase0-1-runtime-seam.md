@@ -138,11 +138,11 @@ export interface RuntimeAdapter {
 - `src/agent.ts` keeps: `buildArgs(req)` = `claudeCode.argv(req).slice(1)`; `buildCommand(req)` = `wrapCommand(req.sandbox, req.cwd, req.env, claudeCode.argv(req))`; `makeClaudeRunner(spawnFn)` = `makeRuntimeRunner(claudeCode, spawnFn)`; `wrapCommand` stays in `agent.ts` (shared by all runtimes and by the sandbox probes).
 
 - [ ] **Step 1: Write the failing tests** in `test/runtime-claude.test.ts`:
-  - `claude adapter: argv equals buildArgs with the binary first` — for each `GOLDEN_CASES` entry (import from `test/runtime-golden.test.ts`), `assert.deepEqual(claudeCode.argv(req), ['claude', ...buildArgs(req)])`.
-  - `session: spawn error names the binary` — a `SpawnFn` whose child emits `error` with message `ENOENT` resolves `{ ok: false, error: 'spawn claude failed: ENOENT' }`.
-  - `session: no result event` — child writes nothing to stdout, stderr `boom`, closes with code 1: `error === 'claude exited 1 without a result. boom'`.
-  - `session: timeout after a result` — same shape as the existing timeout test, `error === 'claude killed by SIGTERM after the 5ms timeout after a result'`.
-  - `parser: tool_use calls onAction with summarizeTool text and counts tools` — one assistant message with a `Read` tool_use on `file_path: 'a.ts'`: `onAction` receives `'Read a.ts'`, result `toolCounts` is `{ Read: 1 }`.
+  - `claude adapter: argv equals buildArgs with the binary first`: for each `GOLDEN_CASES` entry (import from `test/runtime-golden.test.ts`), `assert.deepEqual(claudeCode.argv(req), ['claude', ...buildArgs(req)])`.
+  - `session: spawn error names the binary`: a `SpawnFn` whose child emits `error` with message `ENOENT` resolves `{ ok: false, error: 'spawn claude failed: ENOENT' }`.
+  - `session: no result event`: child writes nothing to stdout, stderr `boom`, closes with code 1: `error === 'claude exited 1 without a result. boom'`.
+  - `session: timeout after a result`: same shape as the existing timeout test, `error === 'claude killed by SIGTERM after the 5ms timeout after a result'`.
+  - `parser: tool_use calls onAction with summarizeTool text and counts tools`: one assistant message with a `Read` tool_use on `file_path: 'a.ts'`: `onAction` receives `'Read a.ts'`, result `toolCounts` is `{ Read: 1 }`.
 
 - [ ] **Step 2: Run to see them fail**
 
@@ -241,10 +241,10 @@ export function createRouter(cfg: { provider?: string; runtimes?: { order?: stri
 `createRouter` throws `no runner for runtime "<id>"` if the primary has no runner. `ProjectConfig` gains optional `runtimes?: { order?: string[] }`; nothing else of the spec's `runtimes` block is added in this plan.
 
 - [ ] **Step 1: Write the failing tests** in `test/runtime-router.test.ts`:
-  - `primaryRuntime: default, legacy provider, order` — `{}` → `'claude-code'`; `{ provider: 'claude' }` → `'claude-code'`; `{ runtimes: { order: ['claude-code'] } }` → `'claude-code'`.
-  - `primaryRuntime: unknown is rejected` — `{ provider: 'gpt' }` throws `/unknown model provider "gpt"/`.
-  - `router: passes the identical request to the primary runner` — port of the old `test/provider.test.ts` case: the runner receives the same object and its result is returned unchanged.
-  - `router: missing runner` — `createRouter({}, {})` throws `/no runner for runtime "claude-code"/`.
+  - `primaryRuntime: default, legacy provider, order`: `{}` → `'claude-code'`; `{ provider: 'claude' }` → `'claude-code'`; `{ runtimes: { order: ['claude-code'] } }` → `'claude-code'`.
+  - `primaryRuntime: unknown is rejected`: `{ provider: 'gpt' }` throws `/unknown model provider "gpt"/`.
+  - `router: passes the identical request to the primary runner`: port of the old `test/provider.test.ts` case: the runner receives the same object and its result is returned unchanged.
+  - `router: missing runner`: `createRouter({}, {})` throws `/no runner for runtime "claude-code"/`.
 
 - [ ] **Step 2: Run to see them fail**
 

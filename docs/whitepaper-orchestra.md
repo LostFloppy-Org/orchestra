@@ -1,6 +1,6 @@
 # Orchestra: A Self-Improving Multi-Agent Software Factory with Hidden Verification
 
-**Whitepaper, describing Orchestra version 0.8.0, which includes the M1 to M6 work** (`package.json`, `CHANGELOG.md` [0.8.0]). Written 2026-10-22, updated 2026-11-25 for 0.8.0 and the first real runs, and on 2026-12-08 for the November measurements in `docs/status.md`.
+**Whitepaper, describing Orchestra version 0.8.0, which includes the M1 to M6 work** (`package.json`, `CHANGELOG.md` [0.8.0]). Written 2026-10-22, updated 2026-11-25 for 0.8.0 and the first real runs, and on 2026-12-08 and 2026-12-09 for the November measurements and the H2 decision in `docs/status.md`.
 
 Every statement about Orchestra below points to a file in this repository. Statements about outside work are marked `(unverified)` when they could not be confirmed while writing. **This paper reports no benchmark results.** The repo contains no benchmark of Orchestra against other systems, and none is claimed here (see [section 7](#7-methodology) and [section 8](#8-limitations)). The only measurements are a handful of real end-to-end runs and small preregistered bench runs for H2 and H4, reported in [section 7.3](#73-first-real-runs-and-the-h1-and-h2-first-look) and [section 7.4](#74-measurements-since-080). They are too small to support a performance claim.
 
@@ -240,7 +240,7 @@ All figures in this section are from `docs/status.md` and `docs/research/` (2026
 
 **H4 (cost)** (`docs/research/h4.md`). The planner cascade and cache discipline against the default, 24 runs per arm, $32.60. Cost per accepted run was 7.2% lower (bar: 15%), and check pass was 21 of 24 against 23 of 24 (bar: at most 1 fewer). H4 is not supported.
 
-**What these show.** With the default config, workers on this suite almost never fail the hidden checks (1 of 34 runs across the H2 pilots and `h4-base`). The failures cluster in the cascade arm (3 of 24 in `h4-cost`), all with the judge passing. That is the merged-but-wrong case H2 is about, so the proposed next H2 design runs on top of the cascade config. Prompt caching also confounds bench cost: back-to-back runs read a warm cache and cost about a quarter of a cold run, so `orchestra bench` now interleaves arms and records cache tokens per row.
+**What these show.** With the default config, workers on this suite almost never fail the hidden checks (1 of 34 runs across the H2 pilots and `h4-base`). The failures cluster in the cascade arm (3 of 24 in `h4-cost`), all with the judge passing. That is the merged-but-wrong case H2 is about. A cascade-based H2 run was proposed, but on 2026-12-09 H2 was closed as not measurable on this suite: it needs goals where workers fail often under the default config. Prompt caching also confounds bench cost: back-to-back runs read a warm cache and cost about a quarter of a cold run, so `orchestra bench` now interleaves arms and records cache tokens per row.
 
 ## 8 Limitations
 

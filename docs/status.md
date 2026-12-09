@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 2026-12-08.
+Last updated 2026-12-09.
 
 ## Where things stand
 
@@ -36,6 +36,7 @@ Each milestone went through its own branch, a code review with one fix commit pe
 - **H2 rerun:** 18 runs, $38.69. H2 is not supported; see below and [the preregistration and results](research/h2-rerun.md).
 - **Real runs on 2026-11-25:** one `--sandbox claude` run with the #121 probe, and one run with a deliberately low budget cap; see below.
 - **H2 hard-goal pilots and H4 (2026-11-28):** three H2 pilots, none passed the go gate, and H4 is not supported. About $62 in total; see below.
+- **H2 closed (2026-12-09):** not measured on this suite. Workers almost never fail its hidden checks, so merged-but-wrong cannot be compared. See [research/h2-hard.md](research/h2-hard.md#decision-2026-12-09-h2-is-not-measured-on-this-suite).
 - **Real runs on 2026-11-28 and 2026-11-29:** srt and docker pre-flight against the real tools, one srt worker run, and the first docker worker run.
 
 ## What is built but not yet proven
@@ -46,7 +47,7 @@ The test suite runs against fakes and injected executors. Two real runs on 2026-
 - **Budget caps (M6).** Reached for the first time on 2026-11-25 (run `r20261125-1553-rueo`, `runBudgetUsd` 0.1), when the cap only stopped dispatch: the run spent $1.28 against a $0.10 cap. Since #124 `runBudgetUsd` is a ceiling on run spend. The ceiling bound real bench runs on 2026-11-28 (H2 pilot 1 failed on it, which found the #128 bug), but its cut-off path has not been checked against a single real run with a deliberately low cap. The budget line logging from #84 has not been exercised by a real run either.
 - **gVisor (`--gvisor`).** Not tried.
 - **universal-ctags and graphify inputs (W9.5).** Optional, detect-and-degrade.
-- **The research hypotheses H1 to H8.** M2 built the machinery (`orchestra bench`, paired statistics, ablations, judge calibration). H1 could not be measured from the archive. H2 and H4 were measured and are not supported (below). H3 and H5 to H8 are unmeasured.
+- **The research hypotheses H1 to H8.** M2 built the machinery (`orchestra bench`, paired statistics, ablations, judge calibration). H1 could not be measured from the archive. H2 is not measurable on this suite (closed 2026-12-09). H4 was measured and is not supported (below). H3 and H5 to H8 are unmeasured.
 
 ## Real end-to-end runs (2026-10-27)
 
@@ -149,12 +150,13 @@ Done on 2026-11-29: the first real docker worker run, and the worktree visibilit
 
 Done on 2026-12-07: the repository moved to LostFloppy-Org (#137), and merged branches were deleted.
 
+Decided on 2026-12-09: H2 is not measured on this suite; the cascade-based H2 run will not happen.
+
 Recommendations, in priority order:
 
-1. **Decide on H2:** run it on top of the planner cascade (36 runs, about $45; see research/h2-hard.md), or report it as unmeasurable on this suite.
-2. **Rerun H4 with interleaved arms** (#133) if the cost question still matters. The cache confound limits what the 2026-11-28 result says.
-3. **Cut a release.** `main` holds a large unreleased set (the run spend ceiling, bench changes, pre-flight fixes) on top of 0.8.0.
-4. **Add the bench row fields that H5 to H8 need** (merge wait, worker tokens, footprint recall), the composite goals for H5 and a larger fixture for H6 to H8.
-5. **H1 and H3:** check the archives again after the next promotion.
-6. **Make the M6 batch-merge interleaving test deterministic** if it flakes in CI.
-7. **Choose between the W8 and W10 epics** and review #88, open since 2026-10-28.
+1. **Rerun H4 with interleaved arms** (#133) if the cost question still matters. The cache confound limits what the 2026-11-28 result says.
+2. **Cut a release.** `main` holds a large unreleased set (the run spend ceiling, bench changes, pre-flight fixes) on top of 0.8.0.
+3. **Add the bench row fields that H5 to H8 need** (merge wait, worker tokens, footprint recall), the composite goals for H5 and a larger fixture for H6 to H8.
+4. **H1 and H3:** check the archives again after the next promotion.
+5. **Make the M6 batch-merge interleaving test deterministic** if it flakes in CI.
+6. **Choose between the W8 and W10 epics** and review #88, open since 2026-10-28.

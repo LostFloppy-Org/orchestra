@@ -125,3 +125,11 @@ What the three pilots and H4 show together:
 - **Cost follows cache writes.** The token fields from #133 show it directly: runs that wrote little to the cache cost $0.30 to $1.00, and runs that wrote 230,000 or more cost about $2.
 
 **Proposed next design (not approved):** run H2 on top of the cascade config, `h2c-none` against `h2c-agentic`, both with `planner.cascade.enabled`, on `args-string-opt`, `args-usage` and the four hard goals, with 3 repeats (36 runs, about $45, $144 hard cap). It needs a new preregistration and approval. The alternative is to accept that on this suite the default config leaves almost nothing for verification to catch, and report H2 as unmeasurable here.
+
+## Decision (2026-12-09): H2 is not measured on this suite
+
+H2 is closed as **unmeasurable on this bench suite**, not as refuted. The proposed cascade-based design above was not approved and will not run.
+
+The reason: B2 needs merged-but-wrong runs in the arm without the agentic judge, and with the default config workers almost never produce wrong work here (1 failed hidden check in 34 runs across pilots 2 and 3 and `h4-base`). Neither bar can separate the arms when the hidden check almost always passes. Measuring H2 needs a suite where workers fail often under the default config. The hard goals, the `h2h-*` arms and the kept stores of failed runs stay in the bench for that.
+
+Total H2 spend across all runs: $8.35 (first pilot), $38.69 (rerun), and $26.19 for the three hard-goal pilots.

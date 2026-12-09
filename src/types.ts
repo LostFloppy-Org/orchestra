@@ -290,7 +290,8 @@ export interface ProjectConfig {
   budgets?: { workerPrompt: { enabled: boolean; maxTurns: number } }; // W6.5: turns and dollars remaining in worker prompts, hard task caps
   bestOfN?: { enabled: boolean; n: number }; // W6.6: extra worker samples only when an executable verifier exists
   cache?: { discipline: { enabled: boolean; warmFirst: boolean } }; // W6.4: identical sibling requests, warm one worker before fan-out
-  provider?: string; // W8.1: model provider adapter, 'claude' (default) is the only one
+  provider?: string; // legacy primary runtime name; 'claude' means claude-code (W8)
+  runtimes?: { order?: string[] }; // W8: primary runtime first; claude-code is the only runtime so far
   verification: VerificationConfig;
   learnings?: { expiryDays: number; graph?: boolean }; // expiryDays: drop lessons with evidence older than this many days (0 = off); graph: rank lessons linked to the task footprint first (L3)
   evolve: {

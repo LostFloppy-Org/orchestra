@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claudeRunner, preflight, type Runner } from './agent.ts';
+import { createRouter } from './runtimes/router.ts';
 import { approveTask } from './approve.ts';
 import { importGrades, readBenchRows, renderCalibration, renderCalibrationByMode, storeCalibration, storeCalibrationByMode, writeSample } from './calibration.ts';
 import { ABLATION_ARMS, SINGLE_SESSION_ARM, ablationTable, defaultReference, loadArms, referenceError, renderAblationTable, summarize, renderSummary, runBench, verifyOracles } from './bench.ts';
@@ -104,8 +105,14 @@ Usage:
 Env: ORCHESTRA_RUNNER=fake uses the simulator instead of real Claude sessions.
      ORCHESTRA_SANDBOX_DETECT=none|srt|claude|docker overrides sandbox detection (tests and CI).`;
 
-function runner(): Runner {
-  return process.env.ORCHESTRA_RUNNER === 'fake' ? fakeRunner({ stepMs: Number(process.env.ORCHESTRA_FAKE_STEP_MS ?? 150) }) : claudeRunner;
+// Every caller (run, resume, evolve, bench, ablation, scorer) gets a router-backed runner (W8).
+function runner(store: Store): Runner {
+  const base = process.env.ORCHESTRA_RUNNER === 'fake' ? fakeRunner({ stepMs: Number(process.env.ORCHESTRA_FAKE_STEP_MS ?? 150) }) : claudeRunner;
+  try {
+    return createRouter(store.config(), { 'claude-code': base }).run;
+  } catch (err) {
+    die((err as Error).message);
+  }
 }
 
 function storeOrDie(cwd = process.cwd()): Store {
@@ -298,7 +305,7 @@ async function cmdRun(args: string[]): Promise<void> {
     return;
   }
 
-  const r = runner();
+  const r = runner(store);
   const run = await drive(store, { serve: withWeb }, (onUpdate) => runGoal({
     store,
     runner: r,
@@ -407,7 +414,7 @@ async function cmdResume(args: string[]): Promise<void> {
   try {
     run = await drive(store, { serve: args.includes('--serve'), fromEvent: store.events(runId).length }, (onUpdate) => resumeRun({
       store,
-      runner: runner(),
+      runner: runner(store),
       runId,
       onUpdate,
       sandbox: iso.sandbox,
@@ -570,7 +577,7 @@ function cmdStats(args: string[]): void {
 
 async function cmdEvolve(): Promise<void> {
   const store = storeOrDie();
-  const out = await evolve(store, runner(), (m) => console.log(`♫ ${m}`));
+  const out = await evolve(store, runner(store), (m) => console.log(`♫ ${m}`));
   console.log(`♫ ${out.promoted ? `PROMOTED ${out.candidate}` : `kept ${out.incumbent}`}: ${out.reason}`);
   if (out.candidateScore !== null) console.log(`  eval: ${out.incumbent} ${out.incumbentScore} vs ${out.candidate} ${out.candidateScore}`);
   if (out.monitorFireRate) console.log(`  integrity monitor fire rate (flags per run): ${out.incumbent} ${out.monitorFireRate.incumbent.toFixed(2)}, ${out.candidate} ${out.monitorFireRate.candidate.toFixed(2)}`);
@@ -788,7 +795,7 @@ async function cmdEvalsAblation(): Promise<void> {
     return;
   }
   const version = currentVersion(store);
-  const run = runner();
+  const run = runner(store);
   const score = async (c: (typeof holdout)[number], learnings: boolean): Promise<number> => {
     const r = await evaluate(store, run, version, [c], undefined, undefined, { learnings });
     if (r.inconclusive) die(`Ablation stopped on ${c.id}: ${r.inconclusive}`);
@@ -954,7 +961,7 @@ async function cmdBench(args: string[]): Promise<void> {
   const arms = args.includes('--ablations') ? [...ABLATION_ARMS, SINGLE_SESSION_ARM] : loadArms(suite, named);
   const refErr = referenceError(flag(args, '--reference'), arms);
   if (refErr) die(refErr);
-  const res = await runBench({ store, runner: runner(), suite, arms, goals, repeats, onRow: (r) => console.log(`${r.arm} ${r.goal} #${r.repeat}: ${r.checkPass ? 'pass' : 'fail'} ($${r.costUsd.toFixed(3)})`) });
+  const res = await runBench({ store, runner: runner(store), suite, arms, goals, repeats, onRow: (r) => console.log(`${r.arm} ${r.goal} #${r.repeat}: ${r.checkPass ? 'pass' : 'fail'} ($${r.costUsd.toFixed(3)})`) });
   console.log(`\n${renderSummary(res.summary)}`);
   const ref = flag(args, '--reference') ?? defaultReference(res.rows);
   if (ref && (args.includes('--ablations') || arms.length > 1)) console.log(`\n${renderAblationTable(ablationTable(res.rows, ref), ref)}`);

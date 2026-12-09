@@ -27,7 +27,7 @@ import { bisectBatch, canStart, conflictRate, decisionLog, planBatches, sharedFi
 import { UNKNOWN_REQUESTER, classifyRisk, onlyHeldForApproval, runSatisfaction } from './oversight.ts';
 import { bestOfNAllowed, budgetExhausted, budgetLine, cacheReadShare, planChecks, selectBestByTests, shouldEscalatePlan, type BudgetState, type TestCandidate } from './cost.ts';
 import { DEFAULT_PROVIDER, resolveModel } from './models.ts';
-import { resolveProvider, type ModelProvider } from './provider.ts';
+import { createRouter, type RuntimeRouter } from './runtimes/router.ts';
 import { verificationModes } from './outcomes.ts';
 import { AGENTIC_INSTRUCTION, NO_EVIDENCE_NOTE, executedChecksSection, runScenarioChecks, type CheckResult } from './judge-checks.ts';
 import type { Ablation, ActiveAgent, RunIsolation, CriterionResult, OrchestraEvent, PanelRecord, ProjectConfig, Role, Run, Scenario, Task, Verdict } from './types.ts';
@@ -489,7 +489,7 @@ const judgeFailReason = (error: string): string =>
 export class Conductor {
   readonly run: Run;
   private readonly store: Store;
-  private readonly provider: ModelProvider; // W8.1: every agent call goes through the adapter
+  private readonly router: RuntimeRouter; // W8: every agent call goes through the runtime router
   private readonly sandboxOpt?: ConductorOptions['sandbox'];
   private readonly scrubEnv: boolean;
   private readonly preflightExec?: ProbeExec;
@@ -525,7 +525,7 @@ export class Conductor {
   constructor(opts: ConductorOptions, existing?: Run) {
     this.store = opts.store;
     this.cfg = opts.store.config();
-    this.provider = resolveProvider(this.cfg.provider, opts.runner);
+    this.router = createRouter(this.cfg, { 'claude-code': opts.runner });
     this.harness = loadHarness(opts.store, opts.harnessVersion);
     this.onUpdate = opts.onUpdate;
     this.sandboxOpt = opts.sandbox;
@@ -1950,7 +1950,7 @@ export class Conductor {
     let lastSave = 0;
     let res: AgentResult;
     try {
-      res = await this.provider.run({
+      res = await this.router.run({
         ...req,
         ...this.isolation(role, req.cwd),
         role,

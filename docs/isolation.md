@@ -22,7 +22,7 @@
 | `--sandbox-network <net>` | Docker network for workers. Default `none`. Any docker network name or mode (for example a user-defined network whose only route is an egress proxy to the model API). |
 | `--gvisor` | Adds `--runtime=runsc` (gVisor must be installed and registered with docker). |
 
-An image that has run the docker pre-flight (2026-11-28, colima on macOS). Pin the Claude Code version to the one you run on the host:
+An image that has passed the docker pre-flight (2026-11-28) and run a real worker (2026-11-29), both with colima on macOS. Pin the Claude Code version to the one you run on the host:
 
 ```dockerfile
 FROM node:22-bookworm-slim

@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 2026-11-28 (afternoon).
+Last updated 2026-12-08.
 
 ## Where things stand
 
@@ -20,24 +20,33 @@ Each milestone went through its own branch, a code review with one fix commit pe
 
 ## Since 0.8.0 (2026-11-25)
 
-- **Merged:** the GitHub Pages site in `site/` (#87), and on 2026-11-28:
+- **Repository moved** to [LostFloppy-Org/orchestra](https://github.com/LostFloppy-Org/orchestra) on 2026-12-07. Links in the README, docs and site point there (#137). GitHub redirects the old URLs.
+- **Merged since 0.8.0** (all unreleased, see `CHANGELOG.md` [Unreleased]): the GitHub Pages site in `site/` (#87), and on 2026-11-28:
   - #122 fixes judge calibration, which read `passThreshold` from the wrong config, so `orchestra stats` and the `evolve.minJudgeAgreement` gate counted every judge verdict as a fail.
   - #120 makes bench rows record `verificationModes` and, when a check fails, `checkOutput`.
   - #121 builds the sandbox pre-flight probes through the worker code path and adds an argv check for the claude backend.
+  - #124 makes `runBudgetUsd` a ceiling on run spend, and #128 stops it from failing a task while sibling reservations settle.
+  - #125 adds the hard H2 goals and keeps the store and branch diffs of failed bench runs. #127 adds the `h4-base` and `h4-cost` arms.
+  - #131 stops `orchestra bench` on unknown arguments. #133 interleaves bench arms and records token totals per row.
+  - #136 fails the docker pre-flight when the worktree is not visible inside the container.
+  - Research write-ups: #123, #126, #129, #132, #134 and #135.
 - **Open PRs:**
   - #88 holds the W8 plan.
 - **Open epics:** W8 (#89 to #105) makes Orchestra runtime and model agnostic. W10 (#106 to #119) is the OneAM integration R&D.
 - **H2 rerun:** 18 runs, $38.69. H2 is not supported; see below and [the preregistration and results](research/h2-rerun.md).
 - **Real runs on 2026-11-25:** one `--sandbox claude` run with the #121 probe, and one run with a deliberately low budget cap; see below.
+- **H2 hard-goal pilots and H4 (2026-11-28):** three H2 pilots, none passed the go gate, and H4 is not supported. About $62 in total; see below.
+- **Real runs on 2026-11-28 and 2026-11-29:** srt and docker pre-flight against the real tools, one srt worker run, and the first docker worker run.
 
 ## What is built but not yet proven
 
 The test suite runs against fakes and injected executors. Two real runs on 2026-10-27 (see below) exercised the Claude Code sandbox backend, the atlas, batch merge, the judge panel and budgets. The following are still unproven against the real tool:
 
-- **Docker workers (M5).** Proven on 2026-11-29 with colima on macOS: run `r20261129-0004-1x5u` (`--sandbox docker --sandbox-network bridge`, `CLAUDE_CODE_OAUTH_TOKEN` passed by env name) merged 1 of 1 tasks, satisfaction 1.00, $0.24. The first attempt (`r20261129-0002-23u8`, $0.16) ran from a repo under `/private/tmp`, which colima does not share with its VM, so the worker saw an empty worktree and the run failed. Pre-flight had passed because every probe only checks that access is blocked. Pre-flight now also checks that the worktree is visible inside the container (see CHANGELOG). gVisor (`--gvisor`) has not been tried.
-- **Budget caps (M6).** Reached for the first time on 2026-11-25 (run `r20261125-1553-rueo`, `runBudgetUsd` 0.1). The planner spent $0.88, so the only task failed with "run budget $0.1 exhausted" and no worker started, as documented. But the librarian still ran ($0.40), so the run spent $1.28 against a $0.10 cap. `runBudgetUsd` stops dispatch. It is not a spend ceiling. The budget line logging from #84 has still not been exercised, because no worker ran.
+- **Docker workers (M5).** First real worker run on 2026-11-29 with colima on macOS: run `r20261129-0004-1x5u` (`--sandbox docker --sandbox-network bridge`, `CLAUDE_CODE_OAUTH_TOKEN` passed by env name) merged 1 of 1 tasks, satisfaction 1.00, $0.24. The first attempt (`r20261129-0002-23u8`, $0.16) ran from a repo under `/private/tmp`, which colima does not share with its VM, so the worker saw an empty worktree and the run failed. Pre-flight had passed because every probe only checks that access is blocked. Pre-flight now also checks that the worktree is visible inside the container (see CHANGELOG). gVisor (`--gvisor`) has not been tried.
+- **Budget caps (M6).** Reached for the first time on 2026-11-25 (run `r20261125-1553-rueo`, `runBudgetUsd` 0.1), when the cap only stopped dispatch: the run spent $1.28 against a $0.10 cap. Since #124 `runBudgetUsd` is a ceiling on run spend. The ceiling bound real bench runs on 2026-11-28 (H2 pilot 1 failed on it, which found the #128 bug), but its cut-off path has not been checked against a single real run with a deliberately low cap. The budget line logging from #84 has not been exercised by a real run either.
+- **gVisor (`--gvisor`).** Not tried.
 - **universal-ctags and graphify inputs (W9.5).** Optional, detect-and-degrade.
-- **The research hypotheses H1 to H8.** M2 built the machinery (`orchestra bench`, paired statistics, ablations, judge calibration). H1 and H2 have a first look (below); H3 to H8 are unmeasured.
+- **The research hypotheses H1 to H8.** M2 built the machinery (`orchestra bench`, paired statistics, ablations, judge calibration). H1 could not be measured from the archive. H2 and H4 were measured and are not supported (below). H3 and H5 to H8 are unmeasured.
 
 ## Real end-to-end runs (2026-10-27)
 
@@ -136,12 +145,16 @@ Done on 2026-11-25: bench row diagnostics (#120), pre-flight probes through the 
 
 Done on 2026-11-28: the `runBudgetUsd` ceiling (#124), hard H2 goals and kept stores for failed bench runs (#125), srt and docker installed with their pre-flight probes passing for real, a real srt run, the H1 archive check, and the H3 to H8 plan (research/h3-h8-plan.md). #124 and #125 merged on 2026-11-28.
 
+Done on 2026-11-29: the first real docker worker run, and the worktree visibility check in the docker pre-flight (#136, merged 2026-11-28 after the failed first attempt).
+
+Done on 2026-12-07: the repository moved to LostFloppy-Org (#137), and merged branches were deleted.
+
 Recommendations, in priority order:
 
-1. **Rerun H4 with interleaved arms** (#133) if the cost question still matters. The cache confound limits what the 2026-11-28 result says.
-2. **Decide on H2:** run it on top of the planner cascade (36 runs, about $45; see research/h2-hard.md), or report it as unmeasurable on this suite.
-3. **Run one docker worker.** Export `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`), `colima start`, then run with `--sandbox docker --sandbox-network bridge`.
+1. **Decide on H2:** run it on top of the planner cascade (36 runs, about $45; see research/h2-hard.md), or report it as unmeasurable on this suite.
+2. **Rerun H4 with interleaved arms** (#133) if the cost question still matters. The cache confound limits what the 2026-11-28 result says.
+3. **Cut a release.** `main` holds a large unreleased set (the run spend ceiling, bench changes, pre-flight fixes) on top of 0.8.0.
 4. **Add the bench row fields that H5 to H8 need** (merge wait, worker tokens, footprint recall), the composite goals for H5 and a larger fixture for H6 to H8.
 5. **H1 and H3:** check the archives again after the next promotion.
 6. **Make the M6 batch-merge interleaving test deterministic** if it flakes in CI.
-7. **Choose between the W8 and W10 epics** and review #88.
+7. **Choose between the W8 and W10 epics** and review #88, open since 2026-10-28.

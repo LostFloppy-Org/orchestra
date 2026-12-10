@@ -119,6 +119,8 @@ export interface Run {
   ablate?: Ablation; // opt-in ablation the run started with (bench); absent when none
   evalLearnings?: boolean; // an eval replay that reads the learnings store; absent when clean-room
   isolation?: RunIsolation; // how workers were confined at run start, so a resume can inherit it; absent on older runs
+  runtime?: string; // W8: primary runtime the run started on; absent on older runs (read as claude-code)
+  modelSet?: { fingerprint: string; refs: Record<string, string> }; // W8: every model the run can use, slot -> runtime:model
 }
 
 // Worker isolation a run started with (never secrets). backend 'none' means no OS sandbox.
@@ -152,6 +154,7 @@ export interface ActiveAgent {
   lastAction: string;
   tools: number;
   costUsd: number;
+  runtime?: string; // W8: runtime running this session
 }
 
 export type EventKind =
@@ -193,6 +196,8 @@ export interface LedgerRow {
   task?: string;
   attempt?: number;
   model: string;
+  runtime?: string; // W8: runtime that ran the session; absent on legacy rows (read as claude-code)
+  runtimeVersion?: string; // W8: CLI version, once detection records it (phase 3)
   ok: boolean;
   costUsd: number;
   durationMs: number;

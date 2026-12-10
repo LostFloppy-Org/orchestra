@@ -25,7 +25,7 @@
 
 Spec section 4 (neutral tool names and neutral `toolCounts`) is **moved to the phase 4 plan**. Reason: cache discipline sorts `allowedTools` (`src/conductor.ts:1000`), so renaming tools in `AgentRequest` reorders the Claude argv and breaks the "no behaviour change" promise. Phase 1 treats the existing Claude-style names in `AgentRequest` as Orchestra's canonical tool vocabulary; the first non-Claude adapter maps from them.
 
-Also not in this plan, although spec phase 1 lists them (found by the final review, 2026-12-09):
+Also not in this plan, although spec phase 1 lists them (found by the final review, 2026-12-09; approved by the user 2026-12-10):
 
 - **Fake adapter:** the simulator stays a raw `Runner` mapped to `claude-code`. Moves to the phase 2 plan, where the conformance suite needs configurable capabilities.
 - **Adapter registry:** the router has a fixed runtime list. Moves to the phase 3 plan, which adds detection.

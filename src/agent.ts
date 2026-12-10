@@ -32,6 +32,7 @@ export interface AgentRequest {
   model: string;
   budgetUsd: number;
   maxTurns?: number; // hard turn cap for the session (W6.5); absent: no --max-turns flag
+  maxTokens?: number; // W8: Orchestra stops the session once input, output and cache tokens reach this; absent: no cap
   schema?: object;
   tools?: string[]; // restrict the built-in tool set (read-only roles)
   allowedTools?: string[];

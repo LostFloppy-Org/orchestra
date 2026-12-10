@@ -3,7 +3,7 @@
 // prompts and config (harness/vN). An adapter owns one CLI's argv and output parsing; process lifecycle
 // (spawn, timeout, log file, exit handling) is shared in session.ts.
 
-import type { AgentRequest, AgentResult } from '../agent.ts';
+import type { AgentRequest, AgentResult, Usage } from '../agent.ts';
 
 export type RuntimeId = 'claude-code' | 'fake';
 
@@ -40,6 +40,8 @@ export interface StreamParser {
   line(line: string): void;
   result(): Omit<AgentResult, 'durationMs'> | null; // null: no result event seen
   lastText(): string;
+  // Running totals so far, for runtimes whose caps Orchestra enforces (no native budget or turn cap).
+  progress?(): { turns: number; usage?: Usage };
 }
 
 export interface RuntimeAdapter {

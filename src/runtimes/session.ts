@@ -38,10 +38,26 @@ export function spawnSession(adapter: RuntimeAdapter, req: AgentRequest, spawnFn
         }, req.timeoutMs)
       : null;
 
+    // Caps the runtime cannot enforce itself, checked after every line. The kill lands after the turn that
+    // crossed the cap, so a session can end up to one turn past it (as with Claude Code's own cap).
+    const caps = adapter.capabilities;
+    const price = priceFor(adapter.id, req.model, prices);
+    let stopReason: string | undefined;
+    const checkCaps = () => {
+      if (stopReason || !parser.progress || parser.result()) return; // a finished session is never stopped
+      const { turns, usage } = parser.progress();
+      const tokens = usage ? usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens : 0;
+      if (!caps.budgetCap && price && usage && costOf(usage, price) >= req.budgetUsd) stopReason = `budget cap ($${req.budgetUsd})`;
+      else if (!caps.turnCap && req.maxTurns && turns >= req.maxTurns) stopReason = `turn cap (${req.maxTurns})`;
+      else if (req.maxTokens && tokens >= req.maxTokens) stopReason = `token cap (${req.maxTokens})`;
+      if (stopReason) child.kill('SIGTERM');
+    };
+
     const handle = (line: string) => {
       if (!line.trim()) return;
       if (req.logFile) appendFileSync(req.logFile, line + '\n');
       parser.line(line);
+      checkCaps();
     };
 
     child.stdout.on('data', (d: Buffer) => {
@@ -66,6 +82,12 @@ export function spawnSession(adapter: RuntimeAdapter, req: AgentRequest, spawnFn
       if (buf) handle(buf);
       const result = parser.result();
       const classify = (error: string) => adapter.classifyError({ error, code, signal, stderr, spawnFailed: false, timedOut, sawResult: Boolean(result) });
+      if (stopReason && !timedOut) {
+        // Stopped by Orchestra: report what the session did so far, so its spend is still recorded.
+        const error = `${name} stopped by Orchestra: ${stopReason}`;
+        const p = parser.progress!();
+        return resolve({ ok: false, text: result?.text ?? parser.lastText(), costUsd: result?.costUsd ?? 0, turns: p.turns, durationMs: Date.now() - started, error, errorClass: classify(error), ...(p.usage ? { usage: p.usage } : {}), ...(result?.toolCounts ? { toolCounts: result.toolCounts } : {}) });
+      }
       if (result) {
         const final = { ...result, durationMs: Date.now() - started };
         // A session can emit a success result and then resume (background task notification). If it is

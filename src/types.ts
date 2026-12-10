@@ -288,7 +288,7 @@ export interface ProjectConfig {
   throughput?: { footprintScheduling: boolean; decisionLog?: boolean; batchMerge: { enabled: boolean; maxBatch: number }; sharedFiles?: string[] }; // W6.1, W6.2; decisionLog defaults to footprintScheduling when unset; sharedFiles unset means DEFAULT_SHARED_FILES
   oversight?: { riskTiers: RiskTierConfig }; // W7.1
   planner?: { cascade: { enabled: boolean; draftModel: string; confidenceThreshold: number } }; // W6.3: cheap model drafts, harness planner model on low confidence or a failed check
-  budgets?: { workerPrompt: { enabled: boolean; maxTurns: number } }; // W6.5: turns and dollars remaining in worker prompts, hard task caps
+  budgets?: { workerPrompt: { enabled: boolean; maxTurns: number }; unpriced?: { maxTurns?: number; maxTokens?: number } }; // W6.5: turns and dollars remaining in worker prompts, hard task caps; W8 unpriced: per-session caps for sessions with no known price (default 40 turns, 2000000 tokens)
   bestOfN?: { enabled: boolean; n: number }; // W6.6: extra worker samples only when an executable verifier exists
   cache?: { discipline: { enabled: boolean; warmFirst: boolean } }; // W6.4: identical sibling requests, warm one worker before fan-out
   provider?: string; // legacy primary runtime name; 'claude' means claude-code (W8)

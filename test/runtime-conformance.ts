@@ -69,4 +69,43 @@ export function conformance(label: string, adapter: RuntimeAdapter, fx: Conforma
       assert.equal(unpriced.unpriced, true);
     }
   });
+
+  const testPrice: Price = { inputPerM: 1, outputPerM: 2, cacheReadPerM: 0.1, cacheWritePerM: 1.25, source: 'test', checkedAt: '2026-12-10' };
+
+  test(name('budget stop'), async () => {
+    // Turn 1 costs $0.00086 and turn 2 brings the session to $0.0012 at the test prices.
+    const res = await spawnSession(adapter, baseReq({ budgetUsd: 0.001 }), replaySpawn({ lines: ok(), lineDelayMs: 5, hang: !adapter.capabilities.budgetCap }), { [adapter.id]: { m: testPrice } });
+    if (adapter.capabilities.budgetCap) {
+      // The runtime enforces its own cap; Orchestra does not stop it.
+      assert.equal(res.ok, true);
+      return;
+    }
+    assert.equal(res.ok, false);
+    assert.equal(res.errorClass, 'budget');
+    assert.match(res.error ?? '', /stopped by Orchestra: budget cap/);
+    assert.equal(res.turns, 2);
+    assert.equal(res.costUsd, 0.0012);
+  });
+
+  test(name('turn stop'), async () => {
+    const res = await spawnSession(adapter, baseReq({ maxTurns: 1 }), replaySpawn({ lines: ok(), lineDelayMs: 5, hang: !adapter.capabilities.turnCap }));
+    if (adapter.capabilities.turnCap) {
+      assert.equal(res.ok, true);
+      return;
+    }
+    assert.equal(res.ok, false);
+    assert.equal(res.errorClass, 'budget');
+    assert.match(res.error ?? '', /stopped by Orchestra: turn cap \(1\)/);
+    assert.equal(res.turns, 1);
+  });
+
+  test(name('token stop'), async () => {
+    // maxTokens applies to every runtime whose parser reports progress; turn 1 alone is 1200 tokens.
+    // Runtimes without progress (Claude Code) never get maxTokens from the router.
+    if (!adapter.parser(baseReq()).progress) return;
+    const res = await spawnSession(adapter, baseReq({ maxTokens: 1000 }), replaySpawn({ lines: ok(), lineDelayMs: 5, hang: true }));
+    assert.equal(res.errorClass, 'budget');
+    assert.match(res.error ?? '', /stopped by Orchestra: token cap \(1000\)/);
+    assert.equal(res.turns, 1);
+  });
 }

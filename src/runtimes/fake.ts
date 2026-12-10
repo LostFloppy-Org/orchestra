@@ -39,6 +39,7 @@ function parser(caps: RuntimeCapabilities, req: AgentRequest): StreamParser {
   return {
     lastText: () => lastText,
     result: () => result,
+    progress: () => ({ turns, usage }),
     line(line) {
       let ev: any;
       try {

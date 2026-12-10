@@ -32,7 +32,12 @@ export const UNPRICED_DEFAULTS: UnpricedCaps = { maxTurns: 40, maxTokens: 2_000_
 
 export interface RouterOptions {
   prices?: PriceTable;
+  sleep?: (ms: number) => Promise<void>; // injectable for tests
+  backoffMs?: number[]; // wait before retry 1, 2
 }
+
+const MAX_RETRIES = 2;
+const MIN_RETRY_USD = 0.01;
 
 type Adapters = Partial<Record<RuntimeId, RuntimeAdapter>>;
 const DEFAULT_ADAPTERS = (): Adapters => ({ 'claude-code': claudeCode });
@@ -111,18 +116,39 @@ export function createRouter(cfg: RouterConfig, runners: Partial<Record<RuntimeI
     return json === undefined ? res : { ...res, structured: json };
   };
 
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const backoff = opts.backoffMs ?? [1000, 4000];
+
+  // Transient failures (429, overloaded, timeout) are retried on the same runtime, at most twice, each
+  // retry inside what is left of the session's budget so the conductor's reservation still holds.
+  const once = async (req: AgentRequest): Promise<AgentResult> => {
+    const first = await runner(req);
+    let last = first;
+    let total = first;
+    let n = 0;
+    while (retries && !last.ok && last.errorClass === 'transient' && n < MAX_RETRIES) {
+      const left = round6(req.budgetUsd - total.costUsd);
+      if (left < MIN_RETRY_USD) break;
+      await sleep(backoff[Math.min(n, backoff.length - 1)] ?? 0);
+      n += 1;
+      last = await runner({ ...req, budgetUsd: left });
+      total = combine(total, last);
+    }
+    return n ? { ...total, retries: n } : first;
+  };
+
   const run = async (original: AgentRequest): Promise<AgentResult> => {
     let req = capped(original);
-    if (!req.schema) return runner(req);
+    if (!req.schema) return once(req);
     if (prompted) req = { ...req, prompt: req.prompt + schemaPrompt(req.schema) };
-    const first = structure(await runner(req));
+    const first = structure(await once(req));
     if (!retries || !first.ok) return first;
     const errors = schemaErrors(first, req.schema);
     if (!errors.length) return first;
     // One repair session, inside what is left of this session's budget.
     const left = round6(req.budgetUsd - first.costUsd);
-    if (left < 0.01) return { ...first, schemaErrors: errors, errorClass: 'bad_output' };
-    const second = structure(await runner({ ...req, prompt: req.prompt + repairPrompt(errors), budgetUsd: left }));
+    if (left < MIN_RETRY_USD) return { ...first, schemaErrors: errors, errorClass: 'bad_output' };
+    const second = structure(await once({ ...req, prompt: req.prompt + repairPrompt(errors), budgetUsd: left }));
     const both = combine(first, second);
     if (!second.ok) return both;
     const still = schemaErrors(second, req.schema);

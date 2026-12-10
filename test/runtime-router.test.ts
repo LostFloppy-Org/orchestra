@@ -137,3 +137,62 @@ test('router: runtimes.retries turns repair on for claude', async () => {
   assert.equal(calls, 2);
   assert.deepEqual(out.structured, { a: 1 });
 });
+
+const fail = (cls: AgentResult['errorClass'], cost = 0.1): AgentResult => ({ ok: false, text: '', costUsd: cost, turns: 1, durationMs: 1, error: String(cls), errorClass: cls });
+
+test('router: transient errors are retried with backoff, spend summed', async () => {
+  const sleeps: number[] = [];
+  const outs = [fail('transient'), fail('transient'), res({ text: 'done' })];
+  let calls = 0;
+  const r = createRouter({ runtimes: { order: ['fake'] } }, { fake: async () => (calls++, outs.shift()!) }, { fake: makeFakeAdapter() }, { prices: price0, sleep: async (ms) => void sleeps.push(ms) });
+  const out = await r.run(fakeReq());
+  assert.equal(calls, 3);
+  assert.deepEqual(sleeps, [1000, 4000]);
+  assert.equal(out.ok, true);
+  assert.equal(out.text, 'done');
+  assert.equal(out.costUsd, 0.3);
+  assert.equal(out.retries, 2);
+});
+
+test('router: at most 2 retries, then the last failure is returned', async () => {
+  let calls = 0;
+  const r = createRouter({ runtimes: { order: ['fake'] } }, { fake: async () => (calls++, fail('transient')) }, { fake: makeFakeAdapter() }, { prices: price0, sleep: async () => {} });
+  const out = await r.run(fakeReq());
+  assert.equal(calls, 3);
+  assert.equal(out.ok, false);
+  assert.equal(out.errorClass, 'transient');
+  assert.equal(out.retries, 2);
+});
+
+test('router: each retry gets only what is left of the session budget', async () => {
+  const budgets: number[] = [];
+  const r = createRouter({ runtimes: { order: ['fake'] } }, { fake: async (q) => (budgets.push(q.budgetUsd), fail('transient', Math.min(0.1, q.budgetUsd))) }, { fake: makeFakeAdapter() }, { prices: price0, sleep: async () => {} });
+  const out = await r.run(fakeReq({ budgetUsd: 0.25 }));
+  assert.deepEqual(budgets, [0.25, 0.15, 0.05]);
+  assert.ok(out.costUsd <= 0.25, `spent ${out.costUsd}`);
+});
+
+test('router: no retry when under one cent is left', async () => {
+  let calls = 0;
+  const r = createRouter({ runtimes: { order: ['fake'] } }, { fake: async () => (calls++, fail('transient', 0.095)) }, { fake: makeFakeAdapter() }, { prices: price0, sleep: async () => {} });
+  await r.run(fakeReq({ budgetUsd: 0.1 }));
+  assert.equal(calls, 1);
+});
+
+for (const cls of ['auth', 'budget', 'refusal', 'crash', 'unavailable', 'context_overflow'] as const) {
+  test(`router: no retry for ${cls}`, async () => {
+    let calls = 0;
+    const r = createRouter({ runtimes: { order: ['fake'] } }, { fake: async () => (calls++, fail(cls)) }, { fake: makeFakeAdapter() }, { prices: price0, sleep: async () => {} });
+    const out = await r.run(fakeReq());
+    assert.equal(calls, 1);
+    assert.equal(out.retries, undefined);
+  });
+}
+
+test('router: claude gets no transient retry by default', async () => {
+  let calls = 0;
+  const f = fail('transient');
+  const r = createRouter({}, { 'claude-code': async () => (calls++, f) }, undefined, { sleep: async () => {} });
+  assert.equal(await r.run(fakeReq()), f);
+  assert.equal(calls, 1);
+});

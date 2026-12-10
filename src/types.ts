@@ -204,6 +204,8 @@ export interface LedgerRow {
   toolCounts?: Record<string, number>; // tool_use blocks by tool name; absent on legacy rows
   cap?: { turns: number; usd: number }; // worker rows with budgets.workerPrompt on: the session caps passed (--max-turns, --max-budget-usd)
   footprint?: { planned: string[]; changed: string[]; declared?: string[] }; // on merged outcome rows: planned (named in the task text) vs changed files; declared = planner footprint files that exist
+  errorClass?: string; // why the session failed (W8 error taxonomy); absent on success and legacy rows
+  retries?: number; // transient retries inside this session (W8)
   unpriced?: true; // session cost unknown (no runtime report, no price entry): costUsd 0 means n/a (W8)
   outcome?: string; // e.g. "pass", "fail", "merged", "conflict"
   score?: number;

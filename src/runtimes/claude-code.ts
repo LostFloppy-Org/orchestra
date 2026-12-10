@@ -7,6 +7,7 @@ import type { AgentRequest, AgentResult, AgentSandbox, Usage } from '../agent.ts
 import { countToolUse } from '../exploration.ts';
 import { PACKAGE_ROOT } from '../harness.ts';
 import { claudeSandboxSettings } from '../sandbox.ts';
+import { classifyCommon } from './errors.ts';
 import type { RuntimeAdapter, StreamParser } from './types.ts';
 
 // Pulls token counts from a stream-json `result` message. Missing or non-numeric fields count as 0;
@@ -159,4 +160,5 @@ export const claudeCode: RuntimeAdapter = {
   },
   argv,
   parser,
+  classifyError: classifyCommon,
 };

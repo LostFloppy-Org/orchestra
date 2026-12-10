@@ -45,12 +45,15 @@ export function spawnSession(adapter: RuntimeAdapter, req: AgentRequest, spawnFn
     });
     child.on('error', (err) => {
       if (timer) clearTimeout(timer);
-      resolve({ ok: false, text: '', costUsd: 0, turns: 0, durationMs: Date.now() - started, error: `spawn ${command} failed: ${err.message}` });
+      const error = `spawn ${command} failed: ${err.message}`;
+      const errorClass = adapter.classifyError({ error, code: null, signal: null, stderr, spawnFailed: true, timedOut, sawResult: false });
+      resolve({ ok: false, text: '', costUsd: 0, turns: 0, durationMs: Date.now() - started, error, errorClass });
     });
     child.on('close', (code: number | null, signal: NodeJS.Signals | null) => {
       if (timer) clearTimeout(timer);
       if (buf) handle(buf);
       const result = parser.result();
+      const classify = (error: string) => adapter.classifyError({ error, code, signal, stderr, spawnFailed: false, timedOut, sawResult: Boolean(result) });
       if (result) {
         const final = { ...result, durationMs: Date.now() - started };
         // A session can emit a success result and then resume (background task notification). If it is
@@ -59,18 +62,14 @@ export function spawnSession(adapter: RuntimeAdapter, req: AgentRequest, spawnFn
         // Exit 0 keeps the result as reported, and an error result keeps its own, more specific error.
         if (final.ok && (signal || (code !== null && code !== 0))) {
           const how = signal ? `killed by ${signal}${timedOut ? ` after the ${req.timeoutMs}ms timeout` : ''}` : `exited ${code}`;
-          return resolve({ ...final, ok: false, error: `${name} ${how} after a result` });
+          const error = `${name} ${how} after a result`;
+          return resolve({ ...final, ok: false, error, errorClass: classify(error) });
         }
+        if (!final.ok) return resolve({ ...final, errorClass: classify(final.error ?? '') });
         return resolve(final);
       }
-      resolve({
-        ok: false,
-        text: parser.lastText(),
-        costUsd: 0,
-        turns: 0,
-        durationMs: Date.now() - started,
-        error: `${name} exited ${code} without a result. ${stderr.trim().slice(0, 500)}`,
-      });
+      const error = `${name} exited ${code} without a result. ${stderr.trim().slice(0, 500)}`;
+      resolve({ ok: false, text: parser.lastText(), costUsd: 0, turns: 0, durationMs: Date.now() - started, error, errorClass: classify(error) });
     });
   });
 }

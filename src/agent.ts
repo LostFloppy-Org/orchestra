@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { containerEnvNames, dockerArgs, hostUser, DEFAULT_IMAGE } from './container.ts';
 import { claudeCode } from './runtimes/claude-code.ts';
 import { spawnSession } from './runtimes/session.ts';
+import type { ErrorClass } from './runtimes/types.ts';
 import { srtArgs, srtSandboxSettings, type SandboxPolicy } from './sandbox.ts';
 import type { Role, WorkerOutcome } from './types.ts';
 
@@ -63,6 +64,7 @@ export interface AgentResult {
   error?: string;
   usage?: Usage;
   toolCounts?: Record<string, number>; // tool_use blocks by tool name
+  errorClass?: ErrorClass; // set on every failed session by the session loop (W8)
 }
 
 export type Runner = (req: AgentRequest) => Promise<AgentResult>;

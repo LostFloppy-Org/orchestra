@@ -5,7 +5,21 @@
 
 import type { AgentRequest, AgentResult } from '../agent.ts';
 
-export type RuntimeId = 'claude-code';
+export type RuntimeId = 'claude-code' | 'fake';
+
+// Why a session failed (spec section 6). Decides retries now and failover from phase 5.
+export type ErrorClass = 'unavailable' | 'transient' | 'auth' | 'budget' | 'context_overflow' | 'refusal' | 'bad_output' | 'crash';
+
+// What the session loop knows about a failed session, handed to the adapter's classifyError.
+export interface RawExit {
+  error: string; // the AgentResult error text
+  code: number | null;
+  signal: string | null;
+  stderr: string;
+  spawnFailed: boolean; // the child emitted 'error' (binary missing, not executable)
+  timedOut: boolean;
+  sawResult: boolean; // the parser produced a result event
+}
 
 export interface RuntimeCapabilities {
   guard: 'hook' | 'policy' | 'none'; // how guard.decide() is enforced for this runtime
@@ -35,4 +49,5 @@ export interface RuntimeAdapter {
   capabilities: RuntimeCapabilities;
   argv(req: AgentRequest): string[]; // inner argv, binary first
   parser(req: AgentRequest): StreamParser;
+  classifyError(raw: RawExit): ErrorClass;
 }

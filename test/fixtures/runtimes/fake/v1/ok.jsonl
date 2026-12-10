@@ -1,0 +1,6 @@
+{"t":"text","text":"Looking at the code\nmore"}
+{"t":"tool","name":"Read","input":{"file_path":"a.ts"}}
+{"t":"turn","usage":{"input":1000,"output":200,"cached":600}}
+{"t":"text","text":"Done"}
+{"t":"turn","usage":{"input":500,"output":100,"cached":400}}
+{"t":"done","text":"all done","costUsd":0.5}

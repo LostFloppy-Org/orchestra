@@ -15,7 +15,8 @@ const RULES: Array<[RegExp, ErrorClass]> = [
 export function classifyCommon(raw: RawExit): ErrorClass {
   if (raw.spawnFailed) return 'unavailable';
   if (raw.timedOut) return 'transient';
-  const text = `${raw.error}\n${raw.stderr}`;
-  for (const [re, cls] of RULES) if (re.test(text)) return cls;
+  // The error text decides first; stderr only when the error text matches no rule. A CLI can log a
+  // retried 429 to stderr during a session that then failed for another reason.
+  for (const text of [raw.error, raw.stderr]) for (const [re, cls] of RULES) if (re.test(text)) return cls;
   return 'crash';
 }

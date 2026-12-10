@@ -66,3 +66,8 @@ test('session: success has no errorClass', async () => {
   assert.equal(res.ok, true);
   assert.equal('errorClass' in res, false);
 });
+
+test('classifyCommon: the error text wins over stderr noise', () => {
+  assert.equal(classifyCommon(raw({ error: 'fake-cli stopped by Orchestra: token cap (1000)', stderr: 'warn: 429 rate limit, retrying', signal: 'SIGTERM' })), 'budget');
+  assert.equal(classifyCommon(raw({ error: 'error_max_turns', stderr: 'overloaded' , sawResult: true })), 'budget');
+});

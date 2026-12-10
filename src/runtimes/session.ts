@@ -48,7 +48,8 @@ export function spawnSession(adapter: RuntimeAdapter, req: AgentRequest, spawnFn
       const { turns, usage } = parser.progress();
       const tokens = usage ? usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens : 0;
       if (!caps.budgetCap && price && usage && costOf(usage, price) >= req.budgetUsd) stopReason = `budget cap ($${req.budgetUsd})`;
-      else if (!caps.turnCap && req.maxTurns && turns >= req.maxTurns) stopReason = `turn cap (${req.maxTurns})`;
+      // Like --max-turns N, N full turns are allowed: the stop comes when turn N+1 completes.
+      else if (!caps.turnCap && req.maxTurns && turns > req.maxTurns) stopReason = `turn cap (${req.maxTurns})`;
       else if (req.maxTokens && tokens >= req.maxTokens) stopReason = `token cap (${req.maxTokens})`;
       if (stopReason) child.kill('SIGTERM');
     };
@@ -82,11 +83,12 @@ export function spawnSession(adapter: RuntimeAdapter, req: AgentRequest, spawnFn
       if (buf) handle(buf);
       const result = parser.result();
       const classify = (error: string) => adapter.classifyError({ error, code, signal, stderr, spawnFailed: false, timedOut, sawResult: Boolean(result) });
-      if (stopReason && !timedOut) {
-        // Stopped by Orchestra: report what the session did so far, so its spend is still recorded.
+      if (stopReason && !result) {
+        // Stopped by Orchestra before a result: report what the session did so far, so its spend is still
+        // recorded. The class is budget by construction, whatever the CLI wrote to stderr.
         const error = `${name} stopped by Orchestra: ${stopReason}`;
         const p = parser.progress!();
-        return resolve({ ok: false, text: result?.text ?? parser.lastText(), costUsd: result?.costUsd ?? 0, turns: p.turns, durationMs: Date.now() - started, error, errorClass: classify(error), ...(p.usage ? { usage: p.usage } : {}), ...(result?.toolCounts ? { toolCounts: result.toolCounts } : {}) });
+        return resolve({ ok: false, text: parser.lastText(), costUsd: 0, turns: p.turns, durationMs: Date.now() - started, error, errorClass: 'budget', ...(p.usage ? { usage: p.usage } : {}) });
       }
       if (result) {
         const final = { ...result, durationMs: Date.now() - started };
@@ -94,7 +96,8 @@ export function spawnSession(adapter: RuntimeAdapter, req: AgentRequest, spawnFn
         // then killed (our timeout SIGTERM) or exits non-zero, the earlier success does not describe how
         // the session ended, so report it as failed. Text, cost, turns and usage are kept for the ledger.
         // Exit 0 keeps the result as reported, and an error result keeps its own, more specific error.
-        if (final.ok && (signal || (code !== null && code !== 0))) {
+        // A result that arrived after Orchestra's own cap SIGTERM still describes a finished session.
+        if (final.ok && !stopReason && (signal || (code !== null && code !== 0))) {
           const how = signal ? `killed by ${signal}${timedOut ? ` after the ${req.timeoutMs}ms timeout` : ''}` : `exited ${code}`;
           const error = `${name} ${how} after a result`;
           return resolve({ ...final, ok: false, error, errorClass: classify(error) });

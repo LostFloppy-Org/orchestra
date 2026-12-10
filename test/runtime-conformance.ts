@@ -96,7 +96,7 @@ export function conformance(label: string, adapter: RuntimeAdapter, fx: Conforma
     assert.equal(res.ok, false);
     assert.equal(res.errorClass, 'budget');
     assert.match(res.error ?? '', /stopped by Orchestra: turn cap \(1\)/);
-    assert.equal(res.turns, 1);
+    assert.equal(res.turns, 2); // turn 1 is allowed in full; the stop comes when turn 2 completes
   });
 
   test(name('token stop'), async () => {
@@ -107,5 +107,19 @@ export function conformance(label: string, adapter: RuntimeAdapter, fx: Conforma
     assert.equal(res.errorClass, 'budget');
     assert.match(res.error ?? '', /stopped by Orchestra: token cap \(1000\)/);
     assert.equal(res.turns, 1);
+  });
+
+  test(name('a session that finishes in exactly maxTurns turns succeeds'), async () => {
+    for (const lineDelayMs of [0, 5]) {
+      const res = await spawnSession(adapter, baseReq({ maxTurns: 2 }), replaySpawn({ lines: ok(), lineDelayMs }));
+      assert.equal(res.ok, true, `lineDelayMs ${lineDelayMs}: ${res.error}`);
+      assert.equal(res.text, 'all done');
+    }
+  });
+
+  test(name('a cap stop is budget even when stderr looks transient'), async () => {
+    if (!adapter.parser(baseReq()).progress) return;
+    const res = await spawnSession(adapter, baseReq({ maxTokens: 1000 }), replaySpawn({ lines: ok(), lineDelayMs: 5, hang: true, stderr: 'warn: 429 rate limit, retrying\n' }));
+    assert.equal(res.errorClass, 'budget');
   });
 }

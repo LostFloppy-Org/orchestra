@@ -196,3 +196,37 @@ test('router: claude gets no transient retry by default', async () => {
   assert.equal(await r.run(fakeReq()), f);
   assert.equal(calls, 1);
 });
+
+test('router: the repair gets only the turns and tokens the first session left', async () => {
+  const seen: AgentRequest[] = [];
+  const outs = [res({ text: '{"a":"x"}', turns: 30, usage: { inputTokens: 1_000_000, outputTokens: 200_000, cacheReadTokens: 300_000, cacheWriteTokens: 0 } }), res({ text: '{"a":1}' })];
+  const r = createRouter({ runtimes: { order: ['fake'] } }, { fake: async (q) => (seen.push(q), outs.shift()!) }, { fake: makeFakeAdapter() }, { prices: {} });
+  await r.run(fakeReq({ schema: SCHEMA }));
+  assert.equal(seen[1].maxTurns, 10);
+  assert.equal(seen[1].maxTokens, 500_000);
+});
+
+test('router: no repair when the first session used all its turns', async () => {
+  let calls = 0;
+  const r = createRouter({ runtimes: { order: ['fake'] } }, { fake: async () => (calls++, res({ text: 'nope', turns: 40 })) }, { fake: makeFakeAdapter() }, { prices: {} });
+  const out = await r.run(fakeReq({ schema: SCHEMA }));
+  assert.equal(calls, 1);
+  assert.equal(out.errorClass, 'bad_output');
+});
+
+test('router: a transient retry gets the remaining turns, tokens and time', async () => {
+  const seen: AgentRequest[] = [];
+  const outs = [{ ...fail('transient', 0), turns: 15, durationMs: 4000, usage: { inputTokens: 100, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 } }, res({})];
+  const r = createRouter({ runtimes: { order: ['fake'] } }, { fake: async (q) => (seen.push(q), outs.shift()!) }, { fake: makeFakeAdapter() }, { prices: {}, sleep: async () => {} });
+  await r.run(fakeReq({ timeoutMs: 10_000 }));
+  assert.equal(seen[1].maxTurns, 25);
+  assert.equal(seen[1].maxTokens, 2_000_000 - 100);
+  assert.equal(seen[1].timeoutMs, 6000);
+});
+
+test('router: no transient retry when under a second of the timeout is left', async () => {
+  let calls = 0;
+  const r = createRouter({ runtimes: { order: ['fake'] } }, { fake: async () => (calls++, { ...fail('transient', 0), durationMs: 9500 }) }, { fake: makeFakeAdapter() }, { prices: {}, sleep: async () => {} });
+  await r.run(fakeReq({ timeoutMs: 10_000 }));
+  assert.equal(calls, 1);
+});

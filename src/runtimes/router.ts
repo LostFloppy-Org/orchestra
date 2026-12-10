@@ -68,6 +68,29 @@ export function retriesOn(cfg: RouterConfig, id: RuntimeId): boolean {
 }
 
 const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+const MIN_RETRY_MS = 1000;
+
+// A follow-up session (transient retry or schema repair) gets only what the earlier sessions left of the
+// request's dollars, turns, tokens and time, so one conductor call stays inside its original caps.
+// Undefined when too little is left to be worth a session.
+function remaining(req: AgentRequest, spent: AgentResult): AgentRequest | undefined {
+  const next = { ...req, budgetUsd: round6(req.budgetUsd - spent.costUsd) };
+  if (next.budgetUsd < MIN_RETRY_USD) return undefined;
+  if (req.maxTurns !== undefined) {
+    next.maxTurns = req.maxTurns - spent.turns;
+    if (next.maxTurns < 1) return undefined;
+  }
+  if (req.maxTokens !== undefined) {
+    const u = spent.usage;
+    next.maxTokens = req.maxTokens - (u ? u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens : 0);
+    if (next.maxTokens <= 0) return undefined;
+  }
+  if (req.timeoutMs !== undefined) {
+    next.timeoutMs = req.timeoutMs - spent.durationMs;
+    if (next.timeoutMs < MIN_RETRY_MS) return undefined;
+  }
+  return next;
+}
 
 // Two sessions that answer one request: the later one's answer, both sessions' spend.
 export function combine(a: AgentResult, b: AgentResult): AgentResult {
@@ -127,11 +150,11 @@ export function createRouter(cfg: RouterConfig, runners: Partial<Record<RuntimeI
     let total = first;
     let n = 0;
     while (retries && !last.ok && last.errorClass === 'transient' && n < MAX_RETRIES) {
-      const left = round6(req.budgetUsd - total.costUsd);
-      if (left < MIN_RETRY_USD) break;
+      const next = remaining(req, total);
+      if (!next) break;
       await sleep(backoff[Math.min(n, backoff.length - 1)] ?? 0);
       n += 1;
-      last = await runner({ ...req, budgetUsd: left });
+      last = await runner(next);
       total = combine(total, last);
     }
     return n ? { ...total, retries: n } : first;
@@ -145,10 +168,10 @@ export function createRouter(cfg: RouterConfig, runners: Partial<Record<RuntimeI
     if (!retries || !first.ok) return first;
     const errors = schemaErrors(first, req.schema);
     if (!errors.length) return first;
-    // One repair session, inside what is left of this session's budget.
-    const left = round6(req.budgetUsd - first.costUsd);
-    if (left < MIN_RETRY_USD) return { ...first, schemaErrors: errors, errorClass: 'bad_output' };
-    const second = structure(await once({ ...req, prompt: req.prompt + repairPrompt(errors), budgetUsd: left }));
+    // One repair session, inside what is left of this session's dollars, turns, tokens and time.
+    const next = remaining(req, first);
+    if (!next) return { ...first, schemaErrors: errors, errorClass: 'bad_output' };
+    const second = structure(await once({ ...next, prompt: req.prompt + repairPrompt(errors) }));
     const both = combine(first, second);
     if (!second.ok) return both;
     const still = schemaErrors(second, req.schema);

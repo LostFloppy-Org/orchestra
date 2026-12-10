@@ -29,12 +29,12 @@ export function replaySpawn(f: Replay): SpawnFn {
     child.kill = (sig: string) => (setImmediate(() => close(null, sig)), true);
     (async () => {
       await new Promise((r) => setImmediate(r));
+      if (f.stderr) child.stderr.write(f.stderr); // before the lines, as a CLI logs warnings while it works
       for (const l of f.lines) {
         if (closed) return;
         child.stdout.write(l + '\n');
         if (f.lineDelayMs) await new Promise((r) => setTimeout(r, f.lineDelayMs));
       }
-      if (f.stderr) child.stderr.write(f.stderr);
       if (!f.hang) setTimeout(() => close(f.code ?? 0, null), 1);
     })();
     return child;

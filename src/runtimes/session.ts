@@ -5,10 +5,22 @@ import { spawn } from 'node:child_process';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { wrapCommand, type AgentRequest, type AgentResult, type Runner, type SpawnFn } from '../agent.ts';
+import { costOf, PRICES, priceFor, type PriceTable } from './prices.ts';
 import type { RuntimeAdapter } from './types.ts';
 
-export function spawnSession(adapter: RuntimeAdapter, req: AgentRequest, spawnFn: SpawnFn = spawn): Promise<AgentResult> {
-  return new Promise((resolve) => {
+// Cost for runtimes that do not report it: priced from tokens when the table has the model, else marked
+// unpriced (costUsd 0, not counted toward runBudgetUsd). Runtimes that report cost are left untouched.
+function priced(adapter: RuntimeAdapter, req: AgentRequest, r: AgentResult, prices: PriceTable): AgentResult {
+  if (adapter.capabilities.reportsCost) return r;
+  const price = priceFor(adapter.id, req.model, prices);
+  if (price && r.usage) return { ...r, costUsd: costOf(r.usage, price) };
+  if (price) return { ...r, costUsd: 0 };
+  return { ...r, costUsd: 0, unpriced: true };
+}
+
+export function spawnSession(adapter: RuntimeAdapter, req: AgentRequest, spawnFn: SpawnFn = spawn, prices: PriceTable = PRICES): Promise<AgentResult> {
+  return new Promise((done) => {
+    const resolve = (r: AgentResult) => done(priced(adapter, req, r, prices));
     const started = Date.now();
     const name = adapter.binary;
     const { command, args } = wrapCommand(req.sandbox, req.cwd, req.env, adapter.argv(req));

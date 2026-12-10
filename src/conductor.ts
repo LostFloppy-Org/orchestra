@@ -2007,6 +2007,7 @@ export class Conductor {
       cacheReadTokens: res.usage?.cacheReadTokens,
       cacheWriteTokens: res.usage?.cacheWriteTokens,
       toolCounts: res.toolCounts,
+      ...(res.unpriced ? { unpriced: true as const } : {}),
       ...(cap ? { cap: { turns: cap.turns, usd: sessionUsd } } : {}),
     });
     this.emit('agent.end', `${role}${task ? ` ${task.id}` : ''} ${res.ok ? 'finished' : `error: ${res.error}`} ($${res.costUsd.toFixed(2)}, ${Math.round(res.durationMs / 1000)}s)`, undefined, task?.id, role);

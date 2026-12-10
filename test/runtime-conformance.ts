@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { AgentRequest } from '../src/agent.ts';
+import type { Price } from '../src/runtimes/prices.ts';
 import { spawnSession } from '../src/runtimes/session.ts';
 import type { RuntimeAdapter } from '../src/runtimes/types.ts';
 import { loadFixture, replaySpawn } from './runtime-replay.ts';
@@ -49,5 +50,23 @@ export function conformance(label: string, adapter: RuntimeAdapter, fx: Conforma
     const res = await spawnSession(adapter, baseReq({ timeoutMs: 20 }), replaySpawn({ lines: [], hang: true }));
     assert.equal(res.ok, false);
     assert.equal(res.errorClass, 'transient');
+  });
+
+  test(name('cost'), async () => {
+    const price: Price = { inputPerM: 1, outputPerM: 2, cacheReadPerM: 0.1, cacheWritePerM: 1.25, source: 'test', checkedAt: '2026-12-10' };
+    const priced = await spawnSession(adapter, baseReq(), replaySpawn({ lines: ok() }), { [adapter.id]: { m: price } });
+    const unpriced = await spawnSession(adapter, baseReq(), replaySpawn({ lines: ok() }), {});
+    if (adapter.capabilities.reportsCost) {
+      // The runtime's own figure wins whatever the table says.
+      assert.equal(priced.costUsd, 0.5);
+      assert.equal(unpriced.costUsd, 0.5);
+      assert.equal(unpriced.unpriced, undefined);
+    } else {
+      // 500 input, 300 output, 1000 cache read tokens at the test prices.
+      assert.equal(priced.costUsd, 0.0012);
+      assert.equal(priced.unpriced, undefined);
+      assert.equal(unpriced.costUsd, 0);
+      assert.equal(unpriced.unpriced, true);
+    }
   });
 }

@@ -65,6 +65,7 @@ export interface AgentResult {
   usage?: Usage;
   toolCounts?: Record<string, number>; // tool_use blocks by tool name
   errorClass?: ErrorClass; // set on every failed session by the session loop (W8)
+  unpriced?: true; // the runtime reports no cost and the price table has no entry: costUsd is 0 and means n/a (W8)
 }
 
 export type Runner = (req: AgentRequest) => Promise<AgentResult>;

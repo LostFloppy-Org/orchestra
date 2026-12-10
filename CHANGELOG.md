@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- Agent sessions now run through a runtime adapter and router in `src/runtimes/` (W8 phase 1), the first step toward running Orchestra on agent CLIs other than Claude Code. Claude Code is still the only runtime, and the `claude` command line, costs and behaviour are unchanged (a golden test pins the argv). The `ModelProvider` adapter in `src/provider.ts` is gone. `provider: "claude"` in `.orchestra/config.json` still works, and the new optional `runtimes.order` names the primary runtime.
+
 ## [0.9.0] - 2026-12-09
 
 ### Added

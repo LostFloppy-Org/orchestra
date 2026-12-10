@@ -9,7 +9,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { DEFAULT_NETWORK } from './container.ts';
-// agent.ts imports this module too. The cycle is safe because neither side uses the other at import time:
+// agent.ts and src/runtimes/claude-code.ts import this module too. The cycle is safe because no module in it
+// uses another's bindings at import time (test/runtime-claude.test.ts loads each runtime module first):
 // pre-flight calls these only inside preflightSandbox, so it builds probes through the worker code path.
 import { buildArgs, buildCommand, wrapCommand, type AgentRequest, type AgentSandbox } from './agent.ts';
 

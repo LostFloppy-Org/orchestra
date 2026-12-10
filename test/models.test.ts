@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { loadHarness, PACKAGE_ROOT, ROLES } from '../src/harness.ts';
-import { CAPABILITIES, DEFAULT_PROVIDER, isTier, resolveModel, resolveModels } from '../src/models.ts';
+import { CAPABILITIES, DEFAULT_PROVIDER, isTier, PROVIDER_ALIASES, resolveModel, resolveModels, runtimeForModel } from '../src/models.ts';
 import type { Store } from '../src/store.ts';
 import type { Role } from '../src/types.ts';
 
@@ -65,4 +65,19 @@ test('loadHarness leaves seed models unchanged and resolves tiers', async () => 
   assert.equal(tiered.config.models.worker, 'sonnet');
   assert.equal(tiered.config.models.librarian, 'haiku');
   assert.equal(tiered.config.models.judge, 'opus');
+});
+
+test('resolveModel accepts the runtime id', () => {
+  assert.equal(resolveModel('strong', 'claude-code'), 'opus');
+});
+
+test('runtimeForModel', () => {
+  assert.equal(runtimeForModel('opus'), 'claude-code');
+  assert.equal(runtimeForModel('claude-sonnet-x'), 'claude-code');
+  assert.equal(runtimeForModel('gpt-x'), undefined);
+});
+
+test('aliases', () => {
+  assert.equal(PROVIDER_ALIASES.anthropic, 'claude-code');
+  assert.equal(PROVIDER_ALIASES.claude, 'claude-code');
 });

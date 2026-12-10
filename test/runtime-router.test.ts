@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AgentRequest, AgentResult } from '../src/agent.ts';
 import { makeFakeAdapter } from '../src/runtimes/fake.ts';
-import { createRouter, primaryRuntime } from '../src/runtimes/router.ts';
+import { createRouter, primaryRuntime, retriesOn } from '../src/runtimes/router.ts';
+import { claudeCode } from '../src/runtimes/claude-code.ts';
 
 test('primaryRuntime: default, legacy provider, order', () => {
   assert.equal(primaryRuntime({}), 'claude-code');
@@ -64,4 +65,75 @@ test('router: a priced session gets no extra caps', async () => {
 
 test('router: fake is unknown unless its adapter is passed', () => {
   assert.throws(() => createRouter({ runtimes: { order: ['fake'] } }, {}), /unknown model provider "fake" \(supported: claude, claude-code\)/);
+});
+
+const SCHEMA = { type: 'object', required: ['a'], properties: { a: { type: 'number' } } };
+const price0 = { fake: { m: { inputPerM: 0, outputPerM: 0, cacheReadPerM: 0, cacheWritePerM: 0, source: 't', checkedAt: '2026-12-10' } } };
+const res = (o: Partial<AgentResult>): AgentResult => ({ ok: true, text: '', costUsd: 0.1, turns: 1, durationMs: 5, ...o });
+
+test('retriesOn: off for claude-code, on for others, explicit config wins', () => {
+  assert.equal(retriesOn({}, 'claude-code'), false);
+  assert.equal(retriesOn({}, 'fake'), true);
+  assert.equal(retriesOn({ runtimes: { retries: true } }, 'claude-code'), true);
+  assert.equal(retriesOn({ runtimes: { retries: false } }, 'fake'), false);
+  assert.equal(retriesOn({ runtimes: { retries: { 'claude-code': true } } }, 'claude-code'), true);
+  assert.equal(retriesOn({ runtimes: { retries: { 'claude-code': true } } }, 'fake'), true);
+});
+
+test('router: prompted schema is appended to the prompt and parsed from the text', async () => {
+  const seen: AgentRequest[] = [];
+  const r = createRouter({ runtimes: { order: ['fake'] } }, { fake: async (q) => (seen.push(q), res({ text: 'here: {"a":1}' })) }, { fake: makeFakeAdapter() }, { prices: price0 });
+  const out = await r.run(fakeReq({ schema: SCHEMA }));
+  assert.match(seen[0].prompt, /^p\n\nReply with one JSON object that matches this JSON schema, and put nothing after it:\n\{"type":"object"/);
+  assert.deepEqual(out.structured, { a: 1 });
+  assert.equal(seen.length, 1);
+});
+
+test('router: native schema runtimes get the prompt unchanged', async () => {
+  const seen: AgentRequest[] = [];
+  const r = createRouter({ runtimes: { order: ['fake'] } }, { fake: async (q) => (seen.push(q), res({ structured: { a: 1 } })) }, { fake: makeFakeAdapter({ structuredOutput: 'native' }) }, { prices: price0 });
+  await r.run(fakeReq({ schema: SCHEMA }));
+  assert.equal(seen[0].prompt, 'p');
+});
+
+test('router: repair retry fixes invalid JSON and sums both sessions', async () => {
+  const seen: AgentRequest[] = [];
+  const outs = [res({ text: '{"a":"x"}', usage: { inputTokens: 1, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 4 } }), res({ text: '{"a":1}', costUsd: 0.2, turns: 2, usage: { inputTokens: 1, outputTokens: 1, cacheReadTokens: 1, cacheWriteTokens: 1 } })];
+  const r = createRouter({ runtimes: { order: ['fake'] } }, { fake: async (q) => (seen.push(q), outs.shift()!) }, { fake: makeFakeAdapter() }, { prices: price0 });
+  const out = await r.run(fakeReq({ schema: SCHEMA, budgetUsd: 1 }));
+  assert.equal(seen.length, 2);
+  assert.match(seen[1].prompt, /Your JSON failed: \$\.a: expected number, got string\. Reply again with only the corrected JSON object\.$/);
+  assert.equal(seen[1].budgetUsd, 0.9);
+  assert.deepEqual(out.structured, { a: 1 });
+  assert.equal(out.costUsd, 0.3);
+  assert.equal(out.turns, 3);
+  assert.equal(out.durationMs, 10);
+  assert.deepEqual(out.usage, { inputTokens: 2, outputTokens: 3, cacheReadTokens: 4, cacheWriteTokens: 5 });
+  assert.equal(out.schemaErrors, undefined);
+});
+
+test('router: a repair that still fails keeps the result and marks bad_output', async () => {
+  const r = createRouter({ runtimes: { order: ['fake'] } }, { fake: async () => res({ text: 'no json here' }) }, { fake: makeFakeAdapter() }, { prices: price0 });
+  const out = await r.run(fakeReq({ schema: SCHEMA }));
+  assert.equal(out.ok, true);
+  assert.equal(out.text, 'no json here');
+  assert.equal(out.errorClass, 'bad_output');
+  assert.deepEqual(out.schemaErrors, ['$: no JSON object found']);
+});
+
+test('router: claude gets no repair by default and the result is untouched', async () => {
+  let calls = 0;
+  const bad = res({ structured: { a: 'x' } });
+  const r = createRouter({}, { 'claude-code': async () => (calls++, bad) });
+  assert.equal(await r.run(fakeReq({ schema: SCHEMA })), bad);
+  assert.equal(calls, 1);
+});
+
+test('router: runtimes.retries turns repair on for claude', async () => {
+  let calls = 0;
+  const outs = [res({ structured: { a: 'x' } }), res({ structured: { a: 1 } })];
+  const r = createRouter({ runtimes: { retries: { 'claude-code': true } } }, { 'claude-code': async () => (calls++, outs.shift()!) }, { 'claude-code': claudeCode });
+  const out = await r.run(fakeReq({ schema: SCHEMA }));
+  assert.equal(calls, 2);
+  assert.deepEqual(out.structured, { a: 1 });
 });

@@ -3,11 +3,13 @@
 // Per-role routing and failover come in phase 5 (docs/superpowers/specs/2026-12-09-w8-cross-runtime-design.md,
 // section 5).
 
-import type { AgentRequest, AgentResult, Runner } from '../agent.ts';
+import { extractJson, type AgentRequest, type AgentResult, type Runner } from '../agent.ts';
 import { PROVIDER_ALIASES } from '../models.ts';
 import { claudeCode } from './claude-code.ts';
 import { PRICES, priceFor, type PriceTable } from './prices.ts';
+import { validate } from './schema.ts';
 import type { RuntimeAdapter, RuntimeId } from './types.ts';
+import { addUsage } from './usage.ts';
 
 export interface RuntimeRouter {
   primary: RuntimeId;
@@ -16,7 +18,7 @@ export interface RuntimeRouter {
 
 export interface RouterConfig {
   provider?: string; // legacy key: 'claude'
-  runtimes?: { order?: string[] };
+  runtimes?: { order?: string[]; retries?: boolean | Partial<Record<string, boolean>> };
   budgets?: { unpriced?: Partial<UnpricedCaps> };
 }
 
@@ -51,6 +53,40 @@ export function primaryRuntime(cfg: RouterConfig, known: string[] = ['claude-cod
   return 'claude-code';
 }
 
+// The new retries (transient, schema repair) are off by default on claude-code so a Claude-only host keeps
+// today's behaviour and cost, and on by default for other runtimes. runtimes.retries overrides either way.
+export function retriesOn(cfg: RouterConfig, id: RuntimeId): boolean {
+  const r = cfg.runtimes?.retries;
+  if (typeof r === 'boolean') return r;
+  if (r && typeof r === 'object' && Object.hasOwn(r, id) && typeof r[id] === 'boolean') return r[id] as boolean;
+  return id !== 'claude-code';
+}
+
+const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+
+// Two sessions that answer one request: the later one's answer, both sessions' spend.
+export function combine(a: AgentResult, b: AgentResult): AgentResult {
+  const toolCounts = a.toolCounts || b.toolCounts ? { ...(a.toolCounts ?? {}) } : undefined;
+  for (const [k, n] of Object.entries(b.toolCounts ?? {})) toolCounts![k] = (toolCounts![k] ?? 0) + n;
+  const usage = a.usage ? (b.usage ? addUsage(a.usage, b.usage) : a.usage) : b.usage;
+  return {
+    ...b,
+    costUsd: round6(a.costUsd + b.costUsd),
+    turns: a.turns + b.turns,
+    durationMs: a.durationMs + b.durationMs,
+    ...(usage ? { usage } : {}),
+    ...(toolCounts ? { toolCounts } : {}),
+    ...(a.unpriced || b.unpriced ? { unpriced: true as const } : {}),
+  };
+}
+
+const schemaPrompt = (schema: object) => `\n\nReply with one JSON object that matches this JSON schema, and put nothing after it:\n${JSON.stringify(schema)}`;
+const repairPrompt = (errors: string[]) => `\n\nYour JSON failed: ${errors.slice(0, 5).join('; ')}. Reply again with only the corrected JSON object.`;
+
+function schemaErrors(res: AgentResult, schema: object): string[] {
+  return res.structured === undefined ? ['$: no JSON object found'] : validate(res.structured, schema);
+}
+
 export function createRouter(cfg: RouterConfig, runners: Partial<Record<RuntimeId, Runner>>, adapters: Adapters = DEFAULT_ADAPTERS(), opts: RouterOptions = {}): RuntimeRouter {
   const primary = primaryRuntime(cfg, Object.keys(adapters));
   const runner = runners[primary];
@@ -65,5 +101,33 @@ export function createRouter(cfg: RouterConfig, runners: Partial<Record<RuntimeI
     return { ...req, maxTurns: Math.min(req.maxTurns ?? Infinity, unpriced.maxTurns), maxTokens: unpriced.maxTokens };
   };
 
-  return { primary, run: (req) => runner(capped(req)) };
+  const retries = retriesOn(cfg, primary);
+  const prompted = adapter.capabilities.structuredOutput === 'prompted';
+
+  // Runtimes without native schema output answer in text; the JSON is taken from it.
+  const structure = (res: AgentResult): AgentResult => {
+    if (!prompted || !res.ok || res.structured !== undefined) return res;
+    const json = extractJson(res);
+    return json === undefined ? res : { ...res, structured: json };
+  };
+
+  const run = async (original: AgentRequest): Promise<AgentResult> => {
+    let req = capped(original);
+    if (!req.schema) return runner(req);
+    if (prompted) req = { ...req, prompt: req.prompt + schemaPrompt(req.schema) };
+    const first = structure(await runner(req));
+    if (!retries || !first.ok) return first;
+    const errors = schemaErrors(first, req.schema);
+    if (!errors.length) return first;
+    // One repair session, inside what is left of this session's budget.
+    const left = round6(req.budgetUsd - first.costUsd);
+    if (left < 0.01) return { ...first, schemaErrors: errors, errorClass: 'bad_output' };
+    const second = structure(await runner({ ...req, prompt: req.prompt + repairPrompt(errors), budgetUsd: left }));
+    const both = combine(first, second);
+    if (!second.ok) return both;
+    const still = schemaErrors(second, req.schema);
+    return still.length ? { ...both, schemaErrors: still, errorClass: 'bad_output' } : both;
+  };
+
+  return { primary, run };
 }

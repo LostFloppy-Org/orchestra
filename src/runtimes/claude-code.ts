@@ -7,8 +7,9 @@ import type { AgentRequest, AgentResult, AgentSandbox, Usage } from '../agent.ts
 import { countToolUse } from '../exploration.ts';
 import { PACKAGE_ROOT } from '../harness.ts';
 import { claudeSandboxSettings } from '../sandbox.ts';
+import { compareVersions, parseVersion } from './detect.ts';
 import { classifyCommon } from './errors.ts';
-import type { RuntimeAdapter, StreamParser } from './types.ts';
+import type { DetectDeps, DetectResult, ProbeResult, RuntimeAdapter, StreamParser } from './types.ts';
 
 // Pulls token counts from a stream-json `result` message. Missing or non-numeric fields count as 0;
 // undefined when the message carries no usage object at all.
@@ -141,10 +142,72 @@ function parser(req: AgentRequest): StreamParser {
   };
 }
 
+const MIN_VERSION = '2.1.310'; // result-shape facts in parser() were verified on 2.1.310 (docs/research/runtimes.md)
+
+// Credentials that let `claude -p` run without a stored login. Checked by name only, never by value.
+const CREDENTIAL_VARS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_VERTEX'];
+
+// `claude auth status --json` reads local state (no model call; 0.13s on 2.1.345). Its output also carries
+// the user's email and org, so only `loggedIn` is read and nothing else is kept.
+function authStatus(deps: DetectDeps): 'available' | 'logged-out' | 'unknown-auth' {
+  const r = deps.exec('claude', ['auth', 'status', '--json'], 5000);
+  let loggedIn: unknown;
+  try {
+    loggedIn = r.status === 0 ? JSON.parse(r.stdout)?.loggedIn : undefined;
+  } catch {
+    loggedIn = undefined;
+  }
+  if (loggedIn === true) return 'available';
+  if (loggedIn !== false) return 'unknown-auth';
+  // API key, Bedrock and Vertex users may report loggedIn false and still run, so they are not refused.
+  return CREDENTIAL_VARS.some((n) => deps.env[n] !== undefined && deps.env[n] !== '') ? 'unknown-auth' : 'logged-out';
+}
+
+function detect(deps: DetectDeps): DetectResult {
+  const checkedAt = deps.now().toISOString();
+  const path = deps.which('claude');
+  if (!path) return { runtime: 'claude-code', status: 'absent', checkedAt };
+  const v = deps.exec('claude', ['--version'], 5000);
+  const version = v.status === 0 ? parseVersion(v.stdout) : undefined;
+  if (version && compareVersions(version, MIN_VERSION) < 0) return { runtime: 'claude-code', status: 'too-old', path, version, checkedAt };
+  return { runtime: 'claude-code', status: authStatus(deps), path, ...(version ? { version } : {}), checkedAt };
+}
+
+// One tiny headless call, capped at $0.05 on the cheapest model: the same argv as preflight() in agent.ts.
+function probe(deps: DetectDeps): ProbeResult {
+  const at = deps.now().toISOString();
+  const v = deps.exec('claude', ['--version'], 5000);
+  if (v.status !== 0) return { ok: false, detail: 'claude CLI not found on PATH', at };
+  const name = v.stdout.trim();
+  const p = deps.exec(
+    'claude',
+    ['-p', 'Reply with OK', '--output-format', 'json', '--model', 'haiku', '--tools', '', '--setting-sources', 'project', '--no-session-persistence', '--max-budget-usd', '0.05'],
+    90_000,
+  );
+  try {
+    const r = JSON.parse(p.stdout);
+    if (r.is_error) return { ok: false, detail: `claude ${name}: ${r.result}`, at };
+    return { ok: true, detail: `claude ${name}, headless auth OK`, at };
+  } catch {
+    return { ok: false, detail: `claude ${name}: unexpected output ${(p.stdout || p.stderr).slice(0, 200)}`, at };
+  }
+}
+
+function fixHint(d: DetectResult): string | undefined {
+  if (d.status === 'absent') return 'install Claude Code: npm install -g @anthropic-ai/claude-code';
+  if (d.status === 'logged-out') return 'run: claude auth login';
+  if (d.status === 'too-old') return `update Claude Code to ${MIN_VERSION} or later`;
+  return undefined;
+}
+
 export const claudeCode: RuntimeAdapter = {
   id: 'claude-code',
   binary: 'claude',
   vendorFamily: 'anthropic',
+  minVersion: MIN_VERSION,
+  detect,
+  probe,
+  fixHint,
   capabilities: {
     guard: 'hook',
     structuredOutput: 'native',

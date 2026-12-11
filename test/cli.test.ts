@@ -200,3 +200,14 @@ test('doctor via the CLI with ORCHESTRA_RUNTIME_DETECT=none exits 1 and prints t
   assert.match(ok.stdout, /primary: claude-code/);
   assert.match(ok.stdout, /probe skipped/);
 });
+
+test('run --detach refuses in the foreground when no runtime is usable', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { tempRepo } = await import('./helpers.ts');
+  const store = tempRepo();
+  const cli = join(PACKAGE_ROOT, 'bin', 'orchestra.ts');
+  const out = spawnSync(process.execPath, [cli, 'run', 'add a feature', '--detach'], { cwd: store.root, encoding: 'utf8', timeout: 30000, env: { ...process.env, ORCHESTRA_RUNNER: 'fake', ORCHESTRA_FAKE_STEP_MS: '0', ORCHESTRA_RUNTIME_DETECT: 'claude-code=logged-out' } });
+  assert.equal(out.status, 1, out.stdout + out.stderr);
+  assert.match(out.stderr, /run: claude auth login/);
+  assert.doesNotMatch(out.stdout, /started in background/);
+});

@@ -51,8 +51,16 @@ test('claude detect: below 2.1.310 is too-old', () => {
   assert.equal(d.version, '2.1.300');
 });
 
+// Real 2.1.345 behaviour: logged out (or API key only) exits 1 and still prints JSON with loggedIn false.
+const loggedOut = (): Out => ({ status: 1, stdout: '{"loggedIn":false}', stderr: '' });
+
 test('claude detect: loggedIn false and no credential env is logged-out', () => {
   assert.equal(claudeCode.detect(claudeHost(ok('{"loggedIn":false}'))).status, 'logged-out');
+  assert.equal(claudeCode.detect(claudeHost(loggedOut())).status, 'logged-out', 'exit 1 with JSON, as the real CLI does');
+});
+
+test('claude detect: exit 1 with loggedIn false and ANTHROPIC_API_KEY set is unknown-auth', () => {
+  assert.equal(claudeCode.detect(claudeHost(loggedOut(), undefined, { ANTHROPIC_API_KEY: 'k' })).status, 'unknown-auth');
 });
 
 test('claude detect: loggedIn false with a credential variable is unknown-auth', () => {

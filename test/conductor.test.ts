@@ -1162,3 +1162,18 @@ test('a plain runner records no runtimeVersion and no fallback', async () => {
   assert.equal(run.runtimeFallback, undefined);
   assert.ok(store.ledgerRows().filter((r) => r.run === run.id).every((r) => r.runtimeVersion === undefined));
 });
+
+test('a reused router honours the run store config (bench arms write their own config)', async () => {
+  const { createRouter } = await import('../src/runtimes/router.ts');
+  const { makeFakeAdapter } = await import('../src/runtimes/fake.ts');
+  const { adapterMap } = await import('../src/runtimes/registry.ts');
+  // The router is built from the host config (default unpriced caps, 40 turns); the run's store sets 7.
+  const store = tempRepo({ budgets: { ...DEFAULT_PROJECT_CONFIG.budgets!, unpriced: { maxTurns: 7 } } } as any);
+  const inner = fakeRunner();
+  const caps: number[] = [];
+  const base: Runner = async (req) => (caps.push(req.maxTurns ?? Infinity), inner(req));
+  const router = createRouter({}, { fake: base }, adapterMap([makeFakeAdapter()]), { selection: { primary: 'fake', order: ['fake'], skipped: [] } });
+  const run = await runGoal({ store, runner: router.run, goal: 'demo goal' });
+  assert.equal(run.runtime, 'fake');
+  assert.ok(caps.length > 0 && caps.every((n) => n <= 7), `maxTurns seen: ${caps.join(',')}`);
+});

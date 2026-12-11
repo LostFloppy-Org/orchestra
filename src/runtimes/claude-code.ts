@@ -153,7 +153,8 @@ function authStatus(deps: DetectDeps): 'available' | 'logged-out' | 'unknown-aut
   const r = deps.exec('claude', ['auth', 'status', '--json'], 5000);
   let loggedIn: unknown;
   try {
-    loggedIn = r.status === 0 ? JSON.parse(r.stdout)?.loggedIn : undefined;
+    // Logged out (and API key only) exits 1 but still prints the JSON, so stdout is read whatever the exit code.
+    loggedIn = JSON.parse(r.stdout)?.loggedIn;
   } catch {
     loggedIn = undefined;
   }

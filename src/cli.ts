@@ -162,7 +162,7 @@ function selection(store: Store): Selection {
 }
 
 // Every caller (run, resume, evolve, bench, ablation, scorer) gets a router-backed runner (W8). The conductor
-// reuses this router (routerOf) rather than wrapping it again.
+// rebuilds this router with its own store config (rerouteFor) rather than wrapping it again.
 function runner(store: Store): Runner {
   const base = process.env.ORCHESTRA_RUNNER === 'fake' ? fakeRunner({ stepMs: Number(process.env.ORCHESTRA_FAKE_STEP_MS ?? 150) }) : claudeRunner;
   const sel = selection(store);
@@ -374,6 +374,12 @@ async function cmdRun(args: string[]): Promise<void> {
   if (!goal) die('Usage: orchestra run "<goal>"');
   const store = storeOrDie();
   let iso = resolveSandbox(args);
+  // Runtime selection and the guard sandbox are decided here, before --detach, so a refusal reaches the
+  // terminal instead of daemon.log. The detached child decides again with the same inputs.
+  const guarded = guardedIsolation(selection(store), iso, probeSandbox());
+  if ('refuse' in guarded) die(guarded.refuse);
+  if (guarded.log) console.error(guarded.log);
+  iso = guarded.iso;
 
   if (detach) {
     const log = store.path('daemon.log');
@@ -390,10 +396,6 @@ async function cmdRun(args: string[]): Promise<void> {
     return;
   }
 
-  const guarded = guardedIsolation(selection(store), iso, probeSandbox());
-  if ('refuse' in guarded) die(guarded.refuse);
-  if (guarded.log) console.error(guarded.log);
-  iso = guarded.iso;
   const r = runner(store);
   const run = await drive(store, { serve: withWeb }, (onUpdate) => runGoal({
     store,

@@ -19,11 +19,18 @@ export interface RuntimeRouter {
   run(req: AgentRequest): Promise<AgentResult>;
 }
 
-// A router's run function, mapped back to its router, so a caller handed a routed runner (the conductor)
-// reuses it instead of wrapping it in a second router, which would apply retries and the schema prompt twice.
-const ROUTERS = new WeakMap<Runner, RuntimeRouter>();
+// A router's run function, mapped back to how it was built, so a caller handed a routed runner (the conductor)
+// does not wrap it in a second router, which would apply retries and the schema prompt twice.
+const ROUTERS = new WeakMap<Runner, { router: RuntimeRouter; rebuild(cfg: RouterConfig): RuntimeRouter }>();
 export function routerOf(run: Runner): RuntimeRouter | undefined {
-  return ROUTERS.get(run);
+  return ROUTERS.get(run)?.router;
+}
+
+// The same runners, adapters and run-start selection under another config: the conductor rebuilds with its
+// own store's config (a bench arm writes its own), so per-store keys such as runtimes.retries and
+// budgets.unpriced apply. Undefined for a plain runner.
+export function rerouteFor(run: Runner, cfg: RouterConfig): RuntimeRouter | undefined {
+  return ROUTERS.get(run)?.rebuild(cfg);
 }
 
 export interface RouterConfig {
@@ -201,6 +208,6 @@ export function createRouter(cfg: RouterConfig, runners: Partial<Record<RuntimeI
     ...(opts.selection?.fallback ? { fallback: opts.selection.fallback } : {}),
     run,
   };
-  ROUTERS.set(run, router);
+  ROUTERS.set(run, { router, rebuild: (next) => createRouter(next, runners, adapters, opts) });
   return router;
 }

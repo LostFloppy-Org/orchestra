@@ -175,6 +175,9 @@ All off by default. Each object is merged key by key, so a partial block keeps t
 | `cache.discipline.warmFirst` | boolean | `true` | With discipline on, start one worker and wait for its first action before fanning out the rest. |
 | `provider` | string | `claude` | Legacy name for the primary runtime. `claude`, `anthropic` and `claude-code` all mean Claude Code (`claude -p`); any other value is rejected. Ignored when `runtimes.order` is set. |
 | `runtimes.order` | string[] | unset | Primary runtime first (W8, `src/runtimes/router.ts`). `claude-code` is the only runtime so far; other names are rejected. Unset falls back to `provider`. |
+| `runtimes.retries` | boolean or object | unset | Transient retries (at most 2, with backoff, inside the session budget) and one schema-repair retry for structured output. `true` or `false` applies to every runtime; an object such as `{"claude-code": true}` sets it per runtime. Unset means off for `claude-code` (today's behaviour and cost) and on for every other runtime. |
+| `budgets.unpriced.maxTurns` | number | `40` | Per-session turn cap for sessions whose cost is unknown (the runtime reports none and the price table has no entry). Such sessions record `unpriced: true` and `costUsd` 0, which means n/a, and are not counted toward `runBudgetUsd`. A lower `maxTurns` already on the session is kept. |
+| `budgets.unpriced.maxTokens` | number | `2000000` | Per-session cap on input, output and cache tokens for unpriced sessions. Orchestra stops the session after the turn that reaches it. |
 
 The share of input tokens served from the prompt cache is recorded as `Run.cacheReadShare` and in the `run.end` event whenever the agent calls reported token usage.
 

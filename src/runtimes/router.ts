@@ -1,12 +1,15 @@
-// Runtime router (W8): every agent session goes through here. It picks the runtime from config and hands
-// the request to that runtime's runner. Phase 1 has one runtime (claude-code); per-role routing and
-// failover come in later phases (docs/superpowers/specs/2026-12-09-w8-cross-runtime-design.md, section 5).
+// Runtime router (W8): every agent session goes through here. It picks the runtime from config, applies
+// the controls Orchestra owns for runtimes that lack them, and hands the request to that runtime's runner.
+// Per-role routing and failover come in phase 5 (docs/superpowers/specs/2026-12-09-w8-cross-runtime-design.md,
+// section 5).
 
-import type { AgentRequest, AgentResult, Runner } from '../agent.ts';
+import { extractJson, type AgentRequest, type AgentResult, type Runner } from '../agent.ts';
 import { PROVIDER_ALIASES } from '../models.ts';
-import type { RuntimeId } from './types.ts';
-
-const RUNTIMES: RuntimeId[] = ['claude-code'];
+import { claudeCode } from './claude-code.ts';
+import { PRICES, priceFor, type PriceTable } from './prices.ts';
+import { validate } from './schema.ts';
+import type { RuntimeAdapter, RuntimeId } from './types.ts';
+import { addUsage } from './usage.ts';
 
 export interface RuntimeRouter {
   primary: RuntimeId;
@@ -15,28 +18,165 @@ export interface RuntimeRouter {
 
 export interface RouterConfig {
   provider?: string; // legacy key: 'claude'
-  runtimes?: { order?: string[] };
+  runtimes?: { order?: string[]; retries?: boolean | Partial<Record<string, boolean>> };
+  budgets?: { unpriced?: Partial<UnpricedCaps> };
 }
 
-function toRuntime(name: string): RuntimeId {
+export interface UnpricedCaps {
+  maxTurns: number;
+  maxTokens: number;
+}
+
+// Per-session caps for sessions whose cost is unknown (spec Q3): they cannot be held to a dollar cap.
+export const UNPRICED_DEFAULTS: UnpricedCaps = { maxTurns: 40, maxTokens: 2_000_000 };
+
+export interface RouterOptions {
+  prices?: PriceTable;
+  sleep?: (ms: number) => Promise<void>; // injectable for tests
+  backoffMs?: number[]; // wait before retry 1, 2
+}
+
+const MAX_RETRIES = 2;
+const MIN_RETRY_USD = 0.01;
+
+type Adapters = Partial<Record<RuntimeId, RuntimeAdapter>>;
+const DEFAULT_ADAPTERS = (): Adapters => ({ 'claude-code': claudeCode });
+
+function toRuntime(name: string, known: string[]): RuntimeId {
   const id = Object.hasOwn(PROVIDER_ALIASES, name) ? PROVIDER_ALIASES[name] : name;
-  if (!(RUNTIMES as string[]).includes(id)) throw new Error(`unknown model provider "${name}" (supported: claude, ${RUNTIMES.join(', ')})`);
+  if (!known.includes(id)) throw new Error(`unknown model provider "${name}" (supported: claude, ${known.join(', ')})`);
   return id as RuntimeId;
 }
 
 // Primary runtime: `runtimes.order[0]` if set, else the legacy `provider` key, else claude-code.
-export function primaryRuntime(cfg: RouterConfig): RuntimeId {
+export function primaryRuntime(cfg: RouterConfig, known: string[] = ['claude-code']): RuntimeId {
   const order = cfg.runtimes?.order;
   if (order !== undefined && !Array.isArray(order)) throw new Error('runtimes.order must be a list of runtime names, for example ["claude-code"]');
   const first = order?.[0];
-  if (first !== undefined) return toRuntime(first);
-  if (cfg.provider !== undefined) return toRuntime(cfg.provider);
+  if (first !== undefined) return toRuntime(first, known);
+  if (cfg.provider !== undefined) return toRuntime(cfg.provider, known);
   return 'claude-code';
 }
 
-export function createRouter(cfg: RouterConfig, runners: Partial<Record<RuntimeId, Runner>>): RuntimeRouter {
-  const primary = primaryRuntime(cfg);
+// The new retries (transient, schema repair) are off by default on claude-code so a Claude-only host keeps
+// today's behaviour and cost, and on by default for other runtimes. runtimes.retries overrides either way.
+export function retriesOn(cfg: RouterConfig, id: RuntimeId): boolean {
+  const r = cfg.runtimes?.retries;
+  if (typeof r === 'boolean') return r;
+  if (r && typeof r === 'object' && Object.hasOwn(r, id) && typeof r[id] === 'boolean') return r[id] as boolean;
+  return id !== 'claude-code';
+}
+
+const round6 = (n: number) => Math.round(n * 1e6) / 1e6;
+const MIN_RETRY_MS = 1000;
+
+// A follow-up session (transient retry or schema repair) gets only what the earlier sessions left of the
+// request's dollars, turns, tokens and time, so one conductor call stays inside its original caps.
+// Undefined when too little is left to be worth a session.
+function remaining(req: AgentRequest, spent: AgentResult): AgentRequest | undefined {
+  const next = { ...req, budgetUsd: round6(req.budgetUsd - spent.costUsd) };
+  if (next.budgetUsd < MIN_RETRY_USD) return undefined;
+  if (req.maxTurns !== undefined) {
+    next.maxTurns = req.maxTurns - spent.turns;
+    if (next.maxTurns < 1) return undefined;
+  }
+  if (req.maxTokens !== undefined) {
+    const u = spent.usage;
+    next.maxTokens = req.maxTokens - (u ? u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens : 0);
+    if (next.maxTokens <= 0) return undefined;
+  }
+  if (req.timeoutMs !== undefined) {
+    next.timeoutMs = req.timeoutMs - spent.durationMs;
+    if (next.timeoutMs < MIN_RETRY_MS) return undefined;
+  }
+  return next;
+}
+
+// Two sessions that answer one request: the later one's answer, both sessions' spend.
+export function combine(a: AgentResult, b: AgentResult): AgentResult {
+  const toolCounts = a.toolCounts || b.toolCounts ? { ...(a.toolCounts ?? {}) } : undefined;
+  for (const [k, n] of Object.entries(b.toolCounts ?? {})) toolCounts![k] = (toolCounts![k] ?? 0) + n;
+  const usage = a.usage ? (b.usage ? addUsage(a.usage, b.usage) : a.usage) : b.usage;
+  return {
+    ...b,
+    costUsd: round6(a.costUsd + b.costUsd),
+    turns: a.turns + b.turns,
+    durationMs: a.durationMs + b.durationMs,
+    ...(usage ? { usage } : {}),
+    ...(toolCounts ? { toolCounts } : {}),
+    ...(a.unpriced || b.unpriced ? { unpriced: true as const } : {}),
+  };
+}
+
+const schemaPrompt = (schema: object) => `\n\nReply with one JSON object that matches this JSON schema, and put nothing after it:\n${JSON.stringify(schema)}`;
+const repairPrompt = (errors: string[]) => `\n\nYour JSON failed: ${errors.slice(0, 5).join('; ')}. Reply again with only the corrected JSON object.`;
+
+function schemaErrors(res: AgentResult, schema: object): string[] {
+  return res.structured === undefined ? ['$: no JSON object found'] : validate(res.structured, schema);
+}
+
+export function createRouter(cfg: RouterConfig, runners: Partial<Record<RuntimeId, Runner>>, adapters: Adapters = DEFAULT_ADAPTERS(), opts: RouterOptions = {}): RuntimeRouter {
+  const primary = primaryRuntime(cfg, Object.keys(adapters));
   const runner = runners[primary];
   if (!runner) throw new Error(`no runner for runtime "${primary}"`);
-  return { primary, run: (req) => runner(req) };
+  const adapter = adapters[primary]!;
+  const prices = opts.prices ?? PRICES;
+  const unpriced = { ...UNPRICED_DEFAULTS, ...(cfg.budgets?.unpriced ?? {}) };
+
+  // A session the runtime does not price and the table cannot price gets turn and token caps instead.
+  const capped = (req: AgentRequest): AgentRequest => {
+    if (adapter.capabilities.reportsCost || priceFor(primary, req.model, prices)) return req;
+    return { ...req, maxTurns: Math.min(req.maxTurns ?? Infinity, unpriced.maxTurns), maxTokens: unpriced.maxTokens };
+  };
+
+  const retries = retriesOn(cfg, primary);
+  const prompted = adapter.capabilities.structuredOutput === 'prompted';
+
+  // Runtimes without native schema output answer in text; the JSON is taken from it.
+  const structure = (res: AgentResult): AgentResult => {
+    if (!prompted || !res.ok || res.structured !== undefined) return res;
+    const json = extractJson(res);
+    return json === undefined ? res : { ...res, structured: json };
+  };
+
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const backoff = opts.backoffMs ?? [1000, 4000];
+
+  // Transient failures (429, overloaded, timeout) are retried on the same runtime, at most twice, each
+  // retry inside what is left of the session's budget so the conductor's reservation still holds.
+  const once = async (req: AgentRequest): Promise<AgentResult> => {
+    const first = await runner(req);
+    let last = first;
+    let total = first;
+    let n = 0;
+    while (retries && !last.ok && last.errorClass === 'transient' && n < MAX_RETRIES) {
+      const next = remaining(req, total);
+      if (!next) break;
+      await sleep(backoff[Math.min(n, backoff.length - 1)] ?? 0);
+      n += 1;
+      last = await runner(next);
+      total = combine(total, last);
+    }
+    return n ? { ...total, retries: n } : first;
+  };
+
+  const run = async (original: AgentRequest): Promise<AgentResult> => {
+    let req = capped(original);
+    if (!req.schema) return once(req);
+    if (prompted) req = { ...req, prompt: req.prompt + schemaPrompt(req.schema) };
+    const first = structure(await once(req));
+    if (!retries || !first.ok) return first;
+    const errors = schemaErrors(first, req.schema);
+    if (!errors.length) return first;
+    // One repair session, inside what is left of this session's dollars, turns, tokens and time.
+    const next = remaining(req, first);
+    if (!next) return { ...first, schemaErrors: errors, errorClass: 'bad_output' };
+    const second = structure(await once({ ...next, prompt: req.prompt + repairPrompt(errors) }));
+    const both = combine(first, second);
+    if (!second.ok) return both;
+    const still = schemaErrors(second, req.schema);
+    return still.length ? { ...both, schemaErrors: still, errorClass: 'bad_output' } : both;
+  };
+
+  return { primary, run };
 }

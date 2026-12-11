@@ -3,9 +3,23 @@
 // prompts and config (harness/vN). An adapter owns one CLI's argv and output parsing; process lifecycle
 // (spawn, timeout, log file, exit handling) is shared in session.ts.
 
-import type { AgentRequest, AgentResult } from '../agent.ts';
+import type { AgentRequest, AgentResult, Usage } from '../agent.ts';
 
-export type RuntimeId = 'claude-code';
+export type RuntimeId = 'claude-code' | 'fake';
+
+// Why a session failed (spec section 6). Decides retries now and failover from phase 5.
+export type ErrorClass = 'unavailable' | 'transient' | 'auth' | 'budget' | 'context_overflow' | 'refusal' | 'bad_output' | 'crash';
+
+// What the session loop knows about a failed session, handed to the adapter's classifyError.
+export interface RawExit {
+  error: string; // the AgentResult error text
+  code: number | null;
+  signal: string | null;
+  stderr: string;
+  spawnFailed: boolean; // the child emitted 'error' (binary missing, not executable)
+  timedOut: boolean;
+  sawResult: boolean; // the parser produced a result event
+}
 
 export interface RuntimeCapabilities {
   guard: 'hook' | 'policy' | 'none'; // how guard.decide() is enforced for this runtime
@@ -26,6 +40,8 @@ export interface StreamParser {
   line(line: string): void;
   result(): Omit<AgentResult, 'durationMs'> | null; // null: no result event seen
   lastText(): string;
+  // Running totals so far, for runtimes whose caps Orchestra enforces (no native budget or turn cap).
+  progress?(): { turns: number; usage?: Usage };
 }
 
 export interface RuntimeAdapter {
@@ -35,4 +51,5 @@ export interface RuntimeAdapter {
   capabilities: RuntimeCapabilities;
   argv(req: AgentRequest): string[]; // inner argv, binary first
   parser(req: AgentRequest): StreamParser;
+  classifyError(raw: RawExit): ErrorClass;
 }

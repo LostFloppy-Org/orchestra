@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Orchestra-owned session controls for runtimes that lack them (W8 phase 2, `src/runtimes/`): cost computed from tokens and a price table, a dollar, turn and token stop in the session loop, schema validation of structured output with one repair retry, JSON schema in the prompt for runtimes without native schema output, an error class on every failed session (`transient`, `auth`, `budget` and so on), and transient retries with backoff that stay inside the session's budget. Sessions with no known price record `unpriced: true`, are capped by `budgets.unpriced` turns and tokens, are not counted toward `runBudgetUsd`, and are counted in the run-end log. The new retries are off by default for Claude Code (opt in with `runtimes.retries`), so behaviour, argv and cost on Claude Code hosts are unchanged.
+- Runs record their runtime and a model-set fingerprint (`run.runtime`, `run.modelSet`), and ledger rows record `runtime`, plus `errorClass`, `retries` and `unpriced` where they apply.
+- A fake runtime adapter and an adapter conformance suite (`test/runtime-conformance.ts`) that every runtime must pass, replaying fixtures from `test/fixtures/runtimes/`.
+
 ### Changed
 
 - Agent sessions now run through a runtime adapter and router in `src/runtimes/` (W8 phase 1), the first step toward running Orchestra on agent CLIs other than Claude Code. Claude Code is still the only runtime, and the `claude` command line, costs and behaviour are unchanged (a golden test pins the argv). The `ModelProvider` adapter in `src/provider.ts` is gone. `provider: "claude"` in `.orchestra/config.json` still works, and the new optional `runtimes.order` names the primary runtime.

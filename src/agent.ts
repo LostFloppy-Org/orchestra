@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { containerEnvNames, dockerArgs, hostUser, DEFAULT_IMAGE } from './container.ts';
 import { claudeCode } from './runtimes/claude-code.ts';
 import { spawnSession } from './runtimes/session.ts';
+import type { ErrorClass } from './runtimes/types.ts';
 import { srtArgs, srtSandboxSettings, type SandboxPolicy } from './sandbox.ts';
 import type { Role, WorkerOutcome } from './types.ts';
 
@@ -31,6 +32,7 @@ export interface AgentRequest {
   model: string;
   budgetUsd: number;
   maxTurns?: number; // hard turn cap for the session (W6.5); absent: no --max-turns flag
+  maxTokens?: number; // W8: Orchestra stops the session once input, output and cache tokens reach this; absent: no cap
   schema?: object;
   tools?: string[]; // restrict the built-in tool set (read-only roles)
   allowedTools?: string[];
@@ -63,6 +65,10 @@ export interface AgentResult {
   error?: string;
   usage?: Usage;
   toolCounts?: Record<string, number>; // tool_use blocks by tool name
+  errorClass?: ErrorClass; // set on every failed session by the session loop (W8)
+  retries?: number; // transient retries the router made; costUsd, turns and usage include them (W8)
+  schemaErrors?: string[]; // structured output still failed its schema after the repair retry (W8)
+  unpriced?: true; // the runtime reports no cost and the price table has no entry: costUsd is 0 and means n/a (W8)
 }
 
 export type Runner = (req: AgentRequest) => Promise<AgentResult>;

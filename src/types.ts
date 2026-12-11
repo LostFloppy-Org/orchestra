@@ -119,6 +119,8 @@ export interface Run {
   ablate?: Ablation; // opt-in ablation the run started with (bench); absent when none
   evalLearnings?: boolean; // an eval replay that reads the learnings store; absent when clean-room
   isolation?: RunIsolation; // how workers were confined at run start, so a resume can inherit it; absent on older runs
+  runtime?: string; // W8: primary runtime the run started on; absent on older runs (read as claude-code)
+  modelSet?: { fingerprint: string; refs: Record<string, string> }; // W8: every model the run can use, slot -> runtime:model
 }
 
 // Worker isolation a run started with (never secrets). backend 'none' means no OS sandbox.
@@ -152,6 +154,7 @@ export interface ActiveAgent {
   lastAction: string;
   tools: number;
   costUsd: number;
+  runtime?: string; // W8: runtime running this session
 }
 
 export type EventKind =
@@ -193,6 +196,8 @@ export interface LedgerRow {
   task?: string;
   attempt?: number;
   model: string;
+  runtime?: string; // W8: runtime that ran the session; absent on legacy rows (read as claude-code)
+  runtimeVersion?: string; // W8: CLI version, once detection records it (phase 3)
   ok: boolean;
   costUsd: number;
   durationMs: number;
@@ -204,6 +209,9 @@ export interface LedgerRow {
   toolCounts?: Record<string, number>; // tool_use blocks by tool name; absent on legacy rows
   cap?: { turns: number; usd: number }; // worker rows with budgets.workerPrompt on: the session caps passed (--max-turns, --max-budget-usd)
   footprint?: { planned: string[]; changed: string[]; declared?: string[] }; // on merged outcome rows: planned (named in the task text) vs changed files; declared = planner footprint files that exist
+  errorClass?: string; // why the session failed (W8 error taxonomy); absent on success and legacy rows
+  retries?: number; // transient retries inside this session (W8)
+  unpriced?: true; // session cost unknown (no runtime report, no price entry): costUsd 0 means n/a (W8)
   outcome?: string; // e.g. "pass", "fail", "merged", "conflict"
   score?: number;
 }
@@ -287,11 +295,11 @@ export interface ProjectConfig {
   throughput?: { footprintScheduling: boolean; decisionLog?: boolean; batchMerge: { enabled: boolean; maxBatch: number }; sharedFiles?: string[] }; // W6.1, W6.2; decisionLog defaults to footprintScheduling when unset; sharedFiles unset means DEFAULT_SHARED_FILES
   oversight?: { riskTiers: RiskTierConfig }; // W7.1
   planner?: { cascade: { enabled: boolean; draftModel: string; confidenceThreshold: number } }; // W6.3: cheap model drafts, harness planner model on low confidence or a failed check
-  budgets?: { workerPrompt: { enabled: boolean; maxTurns: number } }; // W6.5: turns and dollars remaining in worker prompts, hard task caps
+  budgets?: { workerPrompt: { enabled: boolean; maxTurns: number }; unpriced?: { maxTurns?: number; maxTokens?: number } }; // W6.5: turns and dollars remaining in worker prompts, hard task caps; W8 unpriced: per-session caps for sessions with no known price (default 40 turns, 2000000 tokens)
   bestOfN?: { enabled: boolean; n: number }; // W6.6: extra worker samples only when an executable verifier exists
   cache?: { discipline: { enabled: boolean; warmFirst: boolean } }; // W6.4: identical sibling requests, warm one worker before fan-out
   provider?: string; // legacy primary runtime name; 'claude' means claude-code (W8)
-  runtimes?: { order?: string[] }; // W8: primary runtime first; claude-code is the only runtime so far
+  runtimes?: { order?: string[]; retries?: boolean | Partial<Record<string, boolean>> }; // W8: primary runtime first; retries: transient and schema-repair retries, default off for claude-code and on for others
   verification: VerificationConfig;
   learnings?: { expiryDays: number; graph?: boolean }; // expiryDays: drop lessons with evidence older than this many days (0 = off); graph: rank lessons linked to the task footprint first (L3)
   evolve: {

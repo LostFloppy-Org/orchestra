@@ -1111,3 +1111,24 @@ test('run records the verification modes enabled at start, and nothing when all 
   const on = await runGoal({ store, runner: fakeRunner({ failFirstAttemptOf: [] }), goal: 'g' });
   assert.deepEqual(on.verificationModes, ['agentic', 'contracts']);
 });
+
+test('run records its runtime and model set, ledger rows record the runtime', async () => {
+  const store = tempRepo();
+  const run = await runGoal({ store, runner: fakeRunner(), goal: 'demo goal' });
+  assert.equal(run.runtime, 'claude-code');
+  assert.match(run.modelSet?.fingerprint ?? '', /^[0-9a-f]{12}$/);
+  assert.equal(run.modelSet?.refs.worker?.startsWith('claude-code:'), true);
+  const rows = store.ledgerRows().filter((r) => r.run === run.id && r.turns > 0); // agent sessions (bookkeeping rows have 0 turns)
+  assert.ok(rows.length > 0);
+  for (const r of rows) assert.equal(r.runtime, 'claude-code');
+});
+
+test('run end reports unpriced sessions', async () => {
+  const store = tempRepo();
+  const inner = fakeRunner();
+  const runner: Runner = async (req) => ({ ...(await inner(req)), costUsd: 0, unpriced: true });
+  const run = await runGoal({ store, runner, goal: 'demo goal' });
+  const logs = store.events(run.id).map((e) => e.msg);
+  assert.ok(logs.some((m) => /^\d+ sessions were unpriced \(cost n\/a\); runBudgetUsd covers priced sessions only\.$/.test(m)), logs.filter((m) => /unpriced/.test(m)).join('|') || 'no unpriced log');
+  assert.ok(store.ledgerRows().some((r) => r.unpriced === true));
+});

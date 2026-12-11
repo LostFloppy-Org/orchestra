@@ -1,6 +1,6 @@
 # Project status
 
-Last updated 2026-12-09.
+Last updated 2026-12-11.
 
 ## Where things stand
 
@@ -30,9 +30,11 @@ Each milestone went through its own branch, a code review with one fix commit pe
   - #131 stops `orchestra bench` on unknown arguments. #133 interleaves bench arms and records token totals per row.
   - #136 fails the docker pre-flight when the worktree is not visible inside the container.
   - Research write-ups: #123, #126, #129, #132, #134 and #135.
-- **Open PRs:**
-  - #88 holds the W8 plan.
-- **Open epics:** W8 (#89 to #105) makes Orchestra runtime and model agnostic. W10 (#106 to #119) is the OneAM integration R&D.
+- **W8 in progress** (epic #89 to #105, makes Orchestra runtime and model agnostic; spec in `docs/superpowers/specs/2026-12-09-w8-cross-runtime-design.md`):
+  - Phases 0 and 1 merged in #141 (2026-12-10): the runtime adapter seam, the Claude Code adapter and the runtime router, which replaces `ModelProvider` for every caller. #88 (the old W8 plan) is closed.
+  - Phase 2 (orchestrator-owned controls) is in review: error taxonomy, fake adapter and conformance suite, token-based cost with unpriced sessions flagged, Orchestra-enforced budget, turn and token caps, prompted schema output with one repair, transient retries, and runtime plus model-set fingerprint on runs and ledger rows. No change on a Claude-only host.
+  - Phases 3 to 7 (registry and host detection, Codex, routing tiers, product surface) each get their own plan.
+- **Open epics:** W10 (#106 to #119) is the OneAM integration R&D, not started.
 - **H2 rerun:** 18 runs, $38.69. H2 is not supported; see below and [the preregistration and results](research/h2-rerun.md).
 - **Real runs on 2026-11-25:** one `--sandbox claude` run with the #121 probe, and one run with a deliberately low budget cap; see below.
 - **H2 hard-goal pilots and H4 (2026-11-28):** three H2 pilots, none passed the go gate, and H4 is not supported. About $62 in total; see below.
@@ -160,4 +162,4 @@ Recommendations, in priority order:
 2. **Add the bench row fields that H5 to H8 need** (merge wait, worker tokens, footprint recall), the composite goals for H5 and a larger fixture for H6 to H8.
 3. **H1 and H3:** check the archives again after the next promotion.
 4. **Make the M6 batch-merge interleaving test deterministic** if it flakes in CI.
-5. **Choose between the W8 and W10 epics** and review #88, open since 2026-10-28.
+5. **Continue W8** with the phase 3 plan (runtime registry and host detection) once phase 2 merges.

@@ -27,6 +27,7 @@ import { bisectBatch, canStart, conflictRate, decisionLog, planBatches, sharedFi
 import { UNKNOWN_REQUESTER, classifyRisk, onlyHeldForApproval, runSatisfaction } from './oversight.ts';
 import { bestOfNAllowed, budgetExhausted, budgetLine, cacheReadShare, planChecks, selectBestByTests, shouldEscalatePlan, type BudgetState, type TestCandidate } from './cost.ts';
 import { DEFAULT_PROVIDER, resolveModel } from './models.ts';
+import { modelSet } from './runtimes/fingerprint.ts';
 import { createRouter, type RuntimeRouter } from './runtimes/router.ts';
 import { verificationModes } from './outcomes.ts';
 import { AGENTIC_INSTRUCTION, NO_EVIDENCE_NOTE, executedChecksSection, runScenarioChecks, type CheckResult } from './judge-checks.ts';
@@ -558,6 +559,8 @@ export class Conductor {
       ...(Object.values(this.ablate).some(Boolean) ? { ablate: { ...this.ablate } } : {}),
       ...(this.evalLearnings ? { evalLearnings: true } : {}),
       isolation: recordIsolation(opts.sandbox, opts.unattended),
+      runtime: this.router.primary,
+      modelSet: modelSet(this.cfg, this.harness.config.models, this.harness.config.provider, this.router.primary),
     };
   }
 
@@ -690,6 +693,8 @@ export class Conductor {
       run.conflictRate = round(conflictRate(rows));
       const share = cacheReadShare(rows);
       if (share !== undefined) run.cacheReadShare = round(share);
+      const unpriced = rows.filter((r) => r.unpriced).length;
+      if (unpriced) this.emit('log', `${unpriced} sessions were unpriced (cost n/a); runBudgetUsd covers priced sessions only.`);
       this.emit('run.end', `Run ${run.status}. satisfaction ${run.satisfaction ?? 0}, cost $${run.costUsd.toFixed(2)}`, {
         satisfaction: run.satisfaction,
         conflictRate: run.conflictRate,
@@ -1943,6 +1948,7 @@ export class Conductor {
       lastAction: 'starting',
       tools: 0,
       costUsd: 0,
+      runtime: this.router.primary,
     };
     run.active.push(agent);
     this.emit('agent.start', `${role} started${task ? ` on ${task.id}` : ''} (${model})`, undefined, task?.id, role);
@@ -1998,6 +2004,7 @@ export class Conductor {
       task: task?.id,
       attempt,
       model,
+      runtime: this.router.primary,
       ok: res.ok,
       costUsd: res.costUsd,
       durationMs: res.durationMs,
@@ -2007,6 +2014,9 @@ export class Conductor {
       cacheReadTokens: res.usage?.cacheReadTokens,
       cacheWriteTokens: res.usage?.cacheWriteTokens,
       toolCounts: res.toolCounts,
+      ...(res.unpriced ? { unpriced: true as const } : {}),
+      ...(res.errorClass ? { errorClass: res.errorClass } : {}),
+      ...(res.retries ? { retries: res.retries } : {}),
       ...(cap ? { cap: { turns: cap.turns, usd: sessionUsd } } : {}),
     });
     this.emit('agent.end', `${role}${task ? ` ${task.id}` : ''} ${res.ok ? 'finished' : `error: ${res.error}`} ($${res.costUsd.toFixed(2)}, ${Math.round(res.durationMs / 1000)}s)`, undefined, task?.id, role);

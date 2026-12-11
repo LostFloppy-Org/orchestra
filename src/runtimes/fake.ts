@@ -13,7 +13,7 @@
 import type { AgentRequest, AgentResult, Usage } from '../agent.ts';
 import { summarizeTool } from './claude-code.ts';
 import { classifyCommon } from './errors.ts';
-import type { RuntimeAdapter, RuntimeCapabilities, StreamParser } from './types.ts';
+import type { DetectStatus, RuntimeAdapter, RuntimeCapabilities, StreamParser } from './types.ts';
 import { addUsage, fromSubsetUsage } from './usage.ts';
 
 export const FAKE_CAPABILITIES: RuntimeCapabilities = {
@@ -73,12 +73,18 @@ function parser(caps: RuntimeCapabilities, req: AgentRequest): StreamParser {
   };
 }
 
-export function makeFakeAdapter(capabilities: Partial<RuntimeCapabilities> = {}): RuntimeAdapter {
+// opts.detect and opts.probeOk script what detection and doctor's probe report; nothing is spawned.
+export function makeFakeAdapter(capabilities: Partial<RuntimeCapabilities> = {}, opts: { detect?: DetectStatus; probeOk?: boolean } = {}): RuntimeAdapter {
   const caps = { ...FAKE_CAPABILITIES, ...capabilities };
+  const status = opts.detect ?? 'available';
   return {
     id: 'fake',
     binary: 'fake-cli',
     vendorFamily: 'fake',
+    minVersion: '0',
+    detect: (deps) => ({ runtime: 'fake', status, ...(status === 'absent' ? {} : { path: '/fake/fake-cli', version: '1.0.0' }), checkedAt: deps.now().toISOString() }),
+    probe: (deps) => (opts.probeOk === false ? { ok: false, detail: 'fake-cli: probe failed', at: deps.now().toISOString() } : { ok: true, detail: 'fake-cli 1.0.0, headless auth OK', at: deps.now().toISOString() }),
+    fixHint: (d) => (d.status === 'available' || d.status === 'unknown-auth' ? undefined : `fix fake-cli (${d.status})`),
     capabilities: caps,
     argv: (req) => ['fake-cli', '--model', req.model],
     parser: (req) => parser(caps, req),

@@ -101,7 +101,7 @@ Set `ORCHESTRA_RUNNER=fake` to use the simulator instead of real Claude sessions
 | `orchestra evals audit` | Check cases and lessons for solution leakage (exit 1 on findings) |
 | `orchestra evals ablation` | Replay the holdout with and without learnings |
 | `orchestra promote <vN>` | Promote a harness version (also used for rollback) |
-| `orchestra doctor` | Check Claude CLI and headless auth |
+| `orchestra doctor` | Detect agent runtimes, check auth, and show what Orchestra will use |
 | `orchestra demo` | Simulated run in a temp repo (no tokens spent) |
 | `orchestra statusline` | Statusline command for Claude Code (reads JSON on stdin) |
 

@@ -527,3 +527,16 @@ test('orchestra resume rejects unsupported flags and anything but one run id', (
   assert.equal(r.status, 1);
   assert.match(r.stderr, /unsupported flag --detach/);
 });
+
+test('resume of a run recorded before W8 (no runtime, no modelSet) loads and finishes', () => asRequester(async () => {
+  const store = repo();
+  const runner = planned([t('T1'), t('T2'), t('T3', ['T2'])], ['T2']);
+  const run = await runGoal({ store, runner, goal: 'g' });
+  await approveTask(store, run.id, 'T2', 'bob');
+  const legacy = store.loadRun(run.id)!;
+  delete legacy.runtime;
+  delete legacy.modelSet;
+  store.saveRun(legacy);
+  const done = await resumeRun({ store, runner, runId: run.id });
+  assert.equal(done.status, 'done', done.error);
+}));

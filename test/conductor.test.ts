@@ -1132,3 +1132,48 @@ test('run end reports unpriced sessions', async () => {
   assert.ok(logs.some((m) => /^\d+ sessions were unpriced \(cost n\/a\); runBudgetUsd covers priced sessions only\.$/.test(m)), logs.filter((m) => /unpriced/.test(m)).join('|') || 'no unpriced log');
   assert.ok(store.ledgerRows().some((r) => r.unpriced === true));
 });
+
+test('conductor reuses a router it is handed: runtime, version and fallback come from it, schema prompt appended once', async () => {
+  const { createRouter } = await import('../src/runtimes/router.ts');
+  const { makeFakeAdapter } = await import('../src/runtimes/fake.ts');
+  const { adapterMap } = await import('../src/runtimes/registry.ts');
+  const store = tempRepo();
+  const inner = fakeRunner();
+  const schemaPrompts: number[] = [];
+  const base: Runner = async (req) => {
+    if (req.schema) schemaPrompts.push(req.prompt.split('Reply with one JSON object that matches this JSON schema').length - 1);
+    return inner(req);
+  };
+  const router = createRouter(store.config(), { fake: base }, adapterMap([makeFakeAdapter()]), {
+    selection: { primary: 'fake', version: '9.9.9', order: ['fake'], skipped: [], fallback: { from: 'claude-code', reason: 'logged-out' } },
+  });
+  const run = await runGoal({ store, runner: router.run, goal: 'demo goal' });
+  assert.equal(run.runtime, 'fake');
+  assert.deepEqual(run.runtimeFallback, { from: 'claude-code', reason: 'logged-out' });
+  assert.ok(schemaPrompts.length > 0 && schemaPrompts.every((n) => n === 1), `schema prompt counts: ${schemaPrompts.join(',')}`);
+  const rows = store.ledgerRows().filter((r) => r.run === run.id && r.turns > 0);
+  assert.ok(rows.length > 0);
+  for (const r of rows) assert.deepEqual([r.runtime, r.runtimeVersion], ['fake', '9.9.9']);
+});
+
+test('a plain runner records no runtimeVersion and no fallback', async () => {
+  const store = tempRepo();
+  const run = await runGoal({ store, runner: fakeRunner(), goal: 'demo goal' });
+  assert.equal(run.runtimeFallback, undefined);
+  assert.ok(store.ledgerRows().filter((r) => r.run === run.id).every((r) => r.runtimeVersion === undefined));
+});
+
+test('a reused router honours the run store config (bench arms write their own config)', async () => {
+  const { createRouter } = await import('../src/runtimes/router.ts');
+  const { makeFakeAdapter } = await import('../src/runtimes/fake.ts');
+  const { adapterMap } = await import('../src/runtimes/registry.ts');
+  // The router is built from the host config (default unpriced caps, 40 turns); the run's store sets 7.
+  const store = tempRepo({ budgets: { ...DEFAULT_PROJECT_CONFIG.budgets!, unpriced: { maxTurns: 7 } } } as any);
+  const inner = fakeRunner();
+  const caps: number[] = [];
+  const base: Runner = async (req) => (caps.push(req.maxTurns ?? Infinity), inner(req));
+  const router = createRouter({}, { fake: base }, adapterMap([makeFakeAdapter()]), { selection: { primary: 'fake', order: ['fake'], skipped: [] } });
+  const run = await runGoal({ store, runner: router.run, goal: 'demo goal' });
+  assert.equal(run.runtime, 'fake');
+  assert.ok(caps.length > 0 && caps.every((n) => n <= 7), `maxTurns seen: ${caps.join(',')}`);
+});

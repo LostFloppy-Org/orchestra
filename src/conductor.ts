@@ -28,7 +28,7 @@ import { UNKNOWN_REQUESTER, classifyRisk, onlyHeldForApproval, runSatisfaction }
 import { bestOfNAllowed, budgetExhausted, budgetLine, cacheReadShare, planChecks, selectBestByTests, shouldEscalatePlan, type BudgetState, type TestCandidate } from './cost.ts';
 import { DEFAULT_PROVIDER, resolveModel } from './models.ts';
 import { modelSet } from './runtimes/fingerprint.ts';
-import { createRouter, type RuntimeRouter } from './runtimes/router.ts';
+import { createRouter, rerouteFor, type RuntimeRouter } from './runtimes/router.ts';
 import { verificationModes } from './outcomes.ts';
 import { AGENTIC_INSTRUCTION, NO_EVIDENCE_NOTE, executedChecksSection, runScenarioChecks, type CheckResult } from './judge-checks.ts';
 import type { Ablation, ActiveAgent, RunIsolation, CriterionResult, OrchestraEvent, PanelRecord, ProjectConfig, Role, Run, Scenario, Task, Verdict } from './types.ts';
@@ -526,7 +526,7 @@ export class Conductor {
   constructor(opts: ConductorOptions, existing?: Run) {
     this.store = opts.store;
     this.cfg = opts.store.config();
-    this.router = createRouter(this.cfg, { 'claude-code': opts.runner });
+    this.router = rerouteFor(opts.runner, this.cfg) ?? createRouter(this.cfg, { 'claude-code': opts.runner });
     this.harness = loadHarness(opts.store, opts.harnessVersion);
     this.onUpdate = opts.onUpdate;
     this.sandboxOpt = opts.sandbox;
@@ -560,6 +560,7 @@ export class Conductor {
       ...(this.evalLearnings ? { evalLearnings: true } : {}),
       isolation: recordIsolation(opts.sandbox, opts.unattended),
       runtime: this.router.primary,
+      ...(this.router.fallback ? { runtimeFallback: { ...this.router.fallback } } : {}),
       modelSet: modelSet(this.cfg, this.harness.config.models, this.harness.config.provider, this.router.primary),
     };
   }
@@ -2005,6 +2006,7 @@ export class Conductor {
       attempt,
       model,
       runtime: this.router.primary,
+      ...(this.router.version ? { runtimeVersion: this.router.version } : {}),
       ok: res.ok,
       costUsd: res.costUsd,
       durationMs: res.durationMs,

@@ -4,8 +4,15 @@ import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { claudeRunner, preflight, type Runner } from './agent.ts';
+import { claudeRunner, type Runner } from './agent.ts';
+import { detectAll, realDetectDeps } from './runtimes/detect.ts';
+import { adapterMap, productionAdapters } from './runtimes/registry.ts';
+import { doctorReport, initRuntimes } from './runtimes/doctor.ts';
+import { guardSandbox } from './runtimes/guard-sandbox.ts';
+import { PRICES } from './runtimes/prices.ts';
 import { createRouter } from './runtimes/router.ts';
+import { readSnapshot, selectRuntimes, writeSnapshot, type Selection } from './runtimes/select.ts';
+import type { DetectResult, DetectStatus, RuntimeAdapter, RuntimeId } from './runtimes/types.ts';
 import { approveTask } from './approve.ts';
 import { importGrades, readBenchRows, renderCalibration, renderCalibrationByMode, storeCalibration, storeCalibrationByMode, writeSample } from './calibration.ts';
 import { ABLATION_ARMS, SINGLE_SESSION_ARM, ablationTable, defaultReference, loadArms, referenceError, renderAblationTable, summarize, renderSummary, runBench, verifyOracles } from './bench.ts';
@@ -98,18 +105,69 @@ Usage:
   orchestra evals ablation       Replay the locked holdout with and without learnings and report the paired delta and CI
   orchestra --version            Print the installed Orchestra version
   orchestra promote <vN>         Promote a harness version (also used for rollback)
-  orchestra doctor               Check Claude CLI and headless auth
+  orchestra doctor               Detect agent runtimes, check auth, and show what Orchestra will use
   orchestra demo                 Simulated run in a temp repo (no tokens spent)
   orchestra statusline           Statusline command for Claude Code (reads JSON on stdin)
 
 Env: ORCHESTRA_RUNNER=fake uses the simulator instead of real Claude sessions.
-     ORCHESTRA_SANDBOX_DETECT=none|srt|claude|docker overrides sandbox detection (tests and CI).`;
+     ORCHESTRA_SANDBOX_DETECT=none|srt|claude|docker overrides sandbox detection (tests and CI).
+     ORCHESTRA_RUNTIME_DETECT=none|<id>[=<status>],... overrides runtime detection (tests and CI).`;
 
-// Every caller (run, resume, evolve, bench, ablation, scorer) gets a router-backed runner (W8).
+const DETECT_STATUSES: DetectStatus[] = ['available', 'logged-out', 'unknown-auth', 'too-old', 'absent'];
+
+// Which runtimes are installed and logged in (W8 phase 3). ORCHESTRA_RUNTIME_DETECT overrides detection for
+// tests and CI (`none`, or a comma list of `id` or `id=status`); ORCHESTRA_RUNNER=fake skips it, since the
+// simulator stands in for claude-code. Real detection is PATH, --version and a local auth check: no model call.
+export function detectRuntimes(store: Store | null, env: Record<string, string | undefined> = process.env): DetectResult[] {
+  const checkedAt = new Date().toISOString();
+  const forced = env.ORCHESTRA_RUNTIME_DETECT;
+  let results: DetectResult[];
+  if (forced !== undefined) {
+    results = forced === 'none' ? [] : forced.split(',').map((s) => s.trim()).filter(Boolean).map((item) => {
+      const [id, status = 'available'] = item.split('=');
+      if (!DETECT_STATUSES.includes(status as DetectStatus)) die(`ORCHESTRA_RUNTIME_DETECT: unknown status "${status}" for ${id} (one of: ${DETECT_STATUSES.join(', ')})`);
+      return { runtime: id as RuntimeId, status: status as DetectStatus, checkedAt };
+    });
+  } else if (env.ORCHESTRA_RUNNER === 'fake') {
+    results = [{ runtime: 'claude-code', status: 'available', checkedAt }];
+  } else {
+    results = detectAll(productionAdapters(), realDetectDeps(env));
+  }
+  if (store?.exists()) {
+    // Keep doctor's last probe while the runtime and its version are unchanged.
+    const old = readSnapshot(store.dir) ?? [];
+    results = results.map((r) => {
+      const prev = old.find((o) => o.runtime === r.runtime && o.version === r.version && o.probe);
+      return prev ? { ...r, probe: prev.probe } : r;
+    });
+    writeSnapshot(store.dir, results);
+  }
+  return results;
+}
+
+let selected: Selection | undefined;
+
+// Run-start selection, once per process: detection plus config give the primary runtime. Skipped runtimes
+// and a fallback are logged once. Nothing usable: exit 1 with the fix hints, before any agent call.
+function selection(store: Store): Selection {
+  if (selected) return selected;
+  try {
+    selected = selectRuntimes(store.config(), detectRuntimes(store), productionAdapters());
+  } catch (err) {
+    die((err as Error).message);
+  }
+  for (const s of selected.skipped) console.error(`orchestra: ${s.runtime} ${s.status}, skipped${s.hint ? ` (${s.hint})` : ''}`);
+  if (selected.fallback) console.error(`orchestra: primary ${selected.fallback.from} is ${selected.fallback.reason}; using ${selected.primary} for this run`);
+  return selected;
+}
+
+// Every caller (run, resume, evolve, bench, ablation, scorer) gets a router-backed runner (W8). The conductor
+// rebuilds this router with its own store config (rerouteFor) rather than wrapping it again.
 function runner(store: Store): Runner {
   const base = process.env.ORCHESTRA_RUNNER === 'fake' ? fakeRunner({ stepMs: Number(process.env.ORCHESTRA_FAKE_STEP_MS ?? 150) }) : claudeRunner;
+  const sel = selection(store);
   try {
-    return createRouter(store.config(), { 'claude-code': base }).run;
+    return createRouter(store.config(), { [sel.primary]: base }, adapterMap(productionAdapters()), { selection: sel }).run;
   } catch (err) {
     die((err as Error).message);
   }
@@ -133,11 +191,17 @@ const width = () => Math.min(process.stdout.columns || 100, 140);
 
 // ---------- commands ----------
 
-export function init(cwd = process.cwd(), quiet = false): Store {
+// `detected` is injectable for tests and the demo; by default init detects the host's runtimes (W8 phase 3)
+// and writes runtimes.order into a new config. An existing config is never rewritten.
+export function init(cwd = process.cwd(), quiet = false, detected?: DetectResult[]): Store {
   const root = findRepoRoot(cwd);
   if (!root || !existsSync(join(root, '.git'))) die('Run inside a git repository (git init first).');
   const store = new Store(root);
-  if (!store.exists()) store.writeJson('config.json', { ...DEFAULT_PROJECT_CONFIG, testCommand: detectTestCommand(root) });
+  const found = detected ?? detectRuntimes(null);
+  const chosen = initRuntimes(found, productionAdapters());
+  const fresh = !store.exists();
+  if (fresh) store.writeJson('config.json', { ...DEFAULT_PROJECT_CONFIG, testCommand: detectTestCommand(root), runtimes: chosen.runtimes });
+  writeSnapshot(store.dir, found);
   seedHarness(store);
   excludeOrchestra(root);
   if (!quiet) {
@@ -146,6 +210,8 @@ export function init(cwd = process.cwd(), quiet = false): Store {
     console.log(`  harness      ${currentVersion(store)}`);
     console.log(`  test command ${cfg.testCommand ?? '(none detected; set testCommand in .orchestra/config.json)'}`);
     console.log(`  concurrency  ${cfg.concurrency}, run budget $${cfg.runBudgetUsd}`);
+    if (fresh) for (const l of chosen.lines) console.log(`  ${l}`);
+    else console.log(`  runtimes     ${JSON.stringify(cfg.runtimes?.order ?? cfg.provider ?? 'auto')} (existing config kept; see orchestra doctor)`);
   }
   return store;
 }
@@ -172,7 +238,7 @@ export function detectTestCommand(root: string): string | null {
 
 const SANDBOX_MODES = ['auto', 'srt', 'claude', 'docker', 'off'];
 
-interface SandboxProbe {
+export interface SandboxProbe {
   backend: SandboxBackend; // what `auto` would pick
   srt: boolean;
   claude: boolean; // Claude Code's built-in sandbox can run
@@ -221,6 +287,25 @@ export function resolveSandbox(
     return { backend: null, unattended };
   }
   return { backend: probe.backend, unattended };
+}
+
+// Spec section 7: a primary runtime without a verified guard hook runs only inside srt or docker. A new run
+// gets one turned on automatically; a resume must name it (--sandbox srt|docker), so the stored isolation
+// check still applies. Returns the isolation to use, or the refusal text.
+export function guardedIsolation<T extends { backend: 'srt' | 'claude' | 'docker' | null }>(
+  sel: Pick<Selection, 'primary'>,
+  iso: T,
+  probe: SandboxProbe,
+  opts: { resume?: boolean; adapters?: RuntimeAdapter[] } = {},
+): { iso: T; log?: string } | { refuse: string } {
+  const adapter = (opts.adapters ?? productionAdapters()).find((a) => a.id === sel.primary);
+  const guard = adapter?.capabilities.guard ?? 'none';
+  if (opts.resume && guard !== 'hook' && iso.backend === null) {
+    return { refuse: `${sel.primary} has no verified guard, and this run has no sandbox. Resume with --sandbox srt or --sandbox docker.` };
+  }
+  const g = guardSandbox(sel.primary, guard, iso.backend, probe);
+  if ('refuse' in g) return g;
+  return { iso: { ...iso, backend: g.backend }, ...(g.log ? { log: g.log } : {}) };
 }
 
 const ISOLATION_FLAGS = ['--sandbox', '--sandbox-image', '--sandbox-network', '--gvisor', '--unattended'];
@@ -288,7 +373,13 @@ async function cmdRun(args: string[]): Promise<void> {
   const goal = goalFromArgs(args);
   if (!goal) die('Usage: orchestra run "<goal>"');
   const store = storeOrDie();
-  const iso = resolveSandbox(args);
+  let iso = resolveSandbox(args);
+  // Runtime selection and the guard sandbox are decided here, before --detach, so a refusal reaches the
+  // terminal instead of daemon.log. The detached child decides again with the same inputs.
+  const guarded = guardedIsolation(selection(store), iso, probeSandbox());
+  if ('refuse' in guarded) die(guarded.refuse);
+  if (guarded.log) console.error(guarded.log);
+  iso = guarded.iso;
 
   if (detach) {
     const log = store.path('daemon.log');
@@ -406,6 +497,8 @@ async function cmdResume(args: string[]): Promise<void> {
   } catch (e) {
     die((e as Error).message);
   }
+  const guarded = guardedIsolation(selection(store), { backend: iso.sandbox?.backend ?? null }, probeSandbox(), { resume: true });
+  if ('refuse' in guarded) die(`resume refused: ${guarded.refuse}`);
   if (iso.warning) {
     console.error(`orchestra: warning: ${iso.warning}`);
     store.event({ t: Date.now(), run: runId, kind: 'log', msg: `Resume isolation: ${iso.warning}` });
@@ -815,14 +908,28 @@ function cmdPromote(args: string[]): void {
   console.log(`♫ harness ${args[0]} is now current`);
 }
 
+// Detects every runtime, probes the usable ones with one tiny real call each (the only step that spends,
+// capped at $0.05), saves the results to the detection snapshot, and prints what Orchestra will use.
 function cmdDoctor(): void {
-  const p = preflight();
-  console.log(`${p.ok ? '✓' : '✗'} ${p.detail}`);
-  if (!p.ok) console.log('  Fix: run `claude` in a terminal and use /login, then retry. Or use ORCHESTRA_RUNNER=fake to try the simulator.');
   const root = findRepoRoot(process.cwd());
   const store = root ? new Store(root) : null;
-  console.log(`${store?.exists() ? '✓' : '·'} ${store?.exists() ? `initialised at ${store.dir}` : 'not initialised in this repo (orchestra init)'}`);
-  process.exitCode = p.ok ? 0 : 1;
+  const initialised = store?.exists() ? store : null;
+  const adapters = productionAdapters();
+  const overridden = process.env.ORCHESTRA_RUNTIME_DETECT !== undefined || process.env.ORCHESTRA_RUNNER === 'fake';
+  const deps = realDetectDeps();
+  const detected = detectRuntimes(initialised).map((d) => {
+    if (d.status !== 'available' && d.status !== 'unknown-auth') return d;
+    const a = adapters.find((x) => x.id === d.runtime);
+    if (!a) return d;
+    // Detection overridden for tests or the simulator: no real call is made.
+    const probe = overridden ? { ok: true, detail: 'probe skipped (detection overridden)', at: new Date().toISOString() } : a.probe(deps);
+    return { ...d, probe };
+  });
+  if (initialised) writeSnapshot(initialised.dir, detected);
+  const cfg = initialised ? initialised.config() : {};
+  const r = doctorReport({ adapters, detected, cfg, prices: PRICES, now: new Date(), initialised: initialised?.dir ?? null });
+  for (const l of r.lines) console.log(l);
+  process.exitCode = r.ok ? 0 : 1;
 }
 
 async function cmdStatusline(): Promise<void> {
@@ -851,7 +958,7 @@ async function cmdDemo(): Promise<void> {
   writeFileSync(join(dir, 'README.md'), '# demo\n');
   execFileSync('git', ['-c', 'user.name=demo', '-c', 'user.email=demo@localhost', 'add', '-A'], { cwd: dir });
   execFileSync('git', ['-c', 'user.name=demo', '-c', 'user.email=demo@localhost', 'commit', '-qm', 'init'], { cwd: dir });
-  const store = init(dir, true);
+  const store = init(dir, true, [{ runtime: 'claude-code', status: 'available', checkedAt: new Date().toISOString() }]);
   store.writeJson('config.json', { ...store.config(), evolve: { ...store.config().evolve, every: 1, sample: 1 } });
   process.env.GIT_AUTHOR_NAME ??= 'demo';
   process.env.GIT_AUTHOR_EMAIL ??= 'demo@localhost';

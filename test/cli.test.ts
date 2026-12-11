@@ -164,3 +164,50 @@ test('bench --help prints usage and unknown bench flags stop before any bench st
   assert.match(benchRunArgError(['--repeat', '3']) ?? '', /"--repeat"/);
   assert.match(benchRunArgError(['calc-sub']) ?? '', /"calc-sub"/);
 });
+
+test('run refuses before any agent call when no runtime is usable, and logs skipped runtimes', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { existsSync, readdirSync } = await import('node:fs');
+  const { tempRepo } = await import('./helpers.ts');
+  const store = tempRepo();
+  const cli = join(PACKAGE_ROOT, 'bin', 'orchestra.ts');
+  const run = (detect: string) => spawnSync(process.execPath, [cli, 'run', 'add a feature'], { cwd: store.root, encoding: 'utf8', timeout: 120000, env: { ...process.env, ORCHESTRA_RUNNER: 'fake', ORCHESTRA_FAKE_STEP_MS: '0', ORCHESTRA_RUNTIME_DETECT: detect } });
+  const runs = () => (existsSync(join(store.dir, 'runs')) ? readdirSync(join(store.dir, 'runs')).length : 0);
+  const out = run('claude-code=logged-out');
+  assert.equal(out.status, 1, out.stdout + out.stderr);
+  assert.match(out.stderr, /no usable runtime/);
+  assert.match(out.stderr, /run: claude auth login/);
+  assert.equal(runs(), 0, 'no run was written');
+  const none = run('none');
+  assert.equal(none.status, 1);
+  assert.match(none.stderr, /install Claude Code/);
+  const ok = run('claude-code');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(runs(), 1);
+});
+
+test('doctor via the CLI with ORCHESTRA_RUNTIME_DETECT=none exits 1 and prints the install hint', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { tempRepo } = await import('./helpers.ts');
+  const store = tempRepo();
+  const cli = join(PACKAGE_ROOT, 'bin', 'orchestra.ts');
+  const doc = (detect: string) => spawnSync(process.execPath, [cli, 'doctor'], { cwd: store.root, encoding: 'utf8', timeout: 30000, env: { ...process.env, ORCHESTRA_RUNTIME_DETECT: detect } });
+  const none = doc('none');
+  assert.equal(none.status, 1, none.stdout + none.stderr);
+  assert.match(none.stdout, /Fix: install Claude Code/);
+  const ok = doc('claude-code');
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /primary: claude-code/);
+  assert.match(ok.stdout, /probe skipped/);
+});
+
+test('run --detach refuses in the foreground when no runtime is usable', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { tempRepo } = await import('./helpers.ts');
+  const store = tempRepo();
+  const cli = join(PACKAGE_ROOT, 'bin', 'orchestra.ts');
+  const out = spawnSync(process.execPath, [cli, 'run', 'add a feature', '--detach'], { cwd: store.root, encoding: 'utf8', timeout: 30000, env: { ...process.env, ORCHESTRA_RUNNER: 'fake', ORCHESTRA_FAKE_STEP_MS: '0', ORCHESTRA_RUNTIME_DETECT: 'claude-code=logged-out' } });
+  assert.equal(out.status, 1, out.stdout + out.stderr);
+  assert.match(out.stderr, /run: claude auth login/);
+  assert.doesNotMatch(out.stdout, /started in background/);
+});

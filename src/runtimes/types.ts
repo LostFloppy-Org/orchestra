@@ -44,11 +44,42 @@ export interface StreamParser {
   progress?(): { turns: number; usage?: Usage };
 }
 
+// Detection (spec section 2): PATH lookup, --version and a local auth check. Never a model call.
+export type DetectStatus = 'available' | 'logged-out' | 'unknown-auth' | 'too-old' | 'absent';
+
+export interface ProbeResult {
+  ok: boolean;
+  detail: string;
+  at: string; // ISO time
+}
+
+export interface DetectResult {
+  runtime: RuntimeId;
+  status: DetectStatus;
+  path?: string;
+  version?: string;
+  checkedAt: string; // ISO time
+  detail?: string;
+  probe?: ProbeResult; // last `orchestra doctor` probe, kept while runtime and version match
+}
+
+// Injected so tests never run real CLIs. exec returns status null on timeout or spawn failure.
+export interface DetectDeps {
+  which(cmd: string): string | undefined;
+  exec(cmd: string, args: string[], timeoutMs: number): { status: number | null; stdout: string; stderr: string };
+  env: Record<string, string | undefined>;
+  now(): Date;
+}
+
 export interface RuntimeAdapter {
   id: RuntimeId;
   binary: string; // also the name used in error text
   vendorFamily: string;
+  minVersion: string; // oldest version the adapter was verified against; older is 'too-old'
   capabilities: RuntimeCapabilities;
+  detect(deps: DetectDeps): DetectResult; // sync, no network, no spend
+  probe(deps: DetectDeps): ProbeResult; // doctor only: one tiny real call
+  fixHint(d: DetectResult): string | undefined; // the command that fixes a non-available status
   argv(req: AgentRequest): string[]; // inner argv, binary first
   parser(req: AgentRequest): StreamParser;
   classifyError(raw: RawExit): ErrorClass;

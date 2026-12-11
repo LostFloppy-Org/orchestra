@@ -121,6 +121,7 @@ export interface Run {
   isolation?: RunIsolation; // how workers were confined at run start, so a resume can inherit it; absent on older runs
   runtime?: string; // W8: primary runtime the run started on; absent on older runs (read as claude-code)
   modelSet?: { fingerprint: string; refs: Record<string, string> }; // W8: every model the run can use, slot -> runtime:model
+  runtimeFallback?: { from: string; reason: string }; // W8: the configured first runtime was not usable at run start (reason: its detection status)
 }
 
 // Worker isolation a run started with (never secrets). backend 'none' means no OS sandbox.
@@ -299,7 +300,7 @@ export interface ProjectConfig {
   bestOfN?: { enabled: boolean; n: number }; // W6.6: extra worker samples only when an executable verifier exists
   cache?: { discipline: { enabled: boolean; warmFirst: boolean } }; // W6.4: identical sibling requests, warm one worker before fan-out
   provider?: string; // legacy primary runtime name; 'claude' means claude-code (W8)
-  runtimes?: { order?: string[]; retries?: boolean | Partial<Record<string, boolean>> }; // W8: primary runtime first; retries: transient and schema-repair retries, default off for claude-code and on for others
+  runtimes?: { order?: string[] | 'auto'; disabled?: string[]; retries?: boolean | Partial<Record<string, boolean>> }; // W8: primary runtime first, then fallbacks; "auto" = detected, default preference order; disabled: never used even if detected; retries: transient and schema-repair retries, default off for claude-code and on for others
   verification: VerificationConfig;
   learnings?: { expiryDays: number; graph?: boolean }; // expiryDays: drop lessons with evidence older than this many days (0 = off); graph: rank lessons linked to the task footprint first (L3)
   evolve: {

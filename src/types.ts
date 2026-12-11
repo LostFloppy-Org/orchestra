@@ -121,6 +121,7 @@ export interface Run {
   isolation?: RunIsolation; // how workers were confined at run start, so a resume can inherit it; absent on older runs
   runtime?: string; // W8: primary runtime the run started on; absent on older runs (read as claude-code)
   modelSet?: { fingerprint: string; refs: Record<string, string> }; // W8: every model the run can use, slot -> runtime:model
+  runtimeFallback?: { from: string; reason: string }; // W8: the configured first runtime was not usable at run start (reason: its detection status)
 }
 
 // Worker isolation a run started with (never secrets). backend 'none' means no OS sandbox.

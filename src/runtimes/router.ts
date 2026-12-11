@@ -8,12 +8,22 @@ import { PROVIDER_ALIASES } from '../models.ts';
 import { PRICES, priceFor, type PriceTable } from './prices.ts';
 import { adapterMap, DEFAULT_ORDER, productionAdapters } from './registry.ts';
 import { validate } from './schema.ts';
+import type { Selection } from './select.ts';
 import type { RuntimeAdapter, RuntimeId } from './types.ts';
 import { addUsage } from './usage.ts';
 
 export interface RuntimeRouter {
   primary: RuntimeId;
+  version?: string; // detected version of the primary, when known
+  fallback?: { from: RuntimeId; reason: string }; // the configured first runtime was not usable at run start
   run(req: AgentRequest): Promise<AgentResult>;
+}
+
+// A router's run function, mapped back to its router, so a caller handed a routed runner (the conductor)
+// reuses it instead of wrapping it in a second router, which would apply retries and the schema prompt twice.
+const ROUTERS = new WeakMap<Runner, RuntimeRouter>();
+export function routerOf(run: Runner): RuntimeRouter | undefined {
+  return ROUTERS.get(run);
 }
 
 export interface RouterConfig {
@@ -34,6 +44,7 @@ export interface RouterOptions {
   prices?: PriceTable;
   sleep?: (ms: number) => Promise<void>; // injectable for tests
   backoffMs?: number[]; // wait before retry 1, 2
+  selection?: Selection; // run-start runtime selection (detection); without it the primary comes from config alone
 }
 
 const MAX_RETRIES = 2;
@@ -122,7 +133,7 @@ function schemaErrors(res: AgentResult, schema: object): string[] {
 }
 
 export function createRouter(cfg: RouterConfig, runners: Partial<Record<RuntimeId, Runner>>, adapters: Adapters = DEFAULT_ADAPTERS(), opts: RouterOptions = {}): RuntimeRouter {
-  const primary = primaryRuntime(cfg, Object.keys(adapters));
+  const primary = opts.selection?.primary ?? primaryRuntime(cfg, Object.keys(adapters));
   const runner = runners[primary];
   if (!runner) throw new Error(`no runner for runtime "${primary}"`);
   const adapter = adapters[primary]!;
@@ -184,5 +195,12 @@ export function createRouter(cfg: RouterConfig, runners: Partial<Record<RuntimeI
     return still.length ? { ...both, schemaErrors: still, errorClass: 'bad_output' } : both;
   };
 
-  return { primary, run };
+  const router: RuntimeRouter = {
+    primary,
+    ...(opts.selection?.version ? { version: opts.selection.version } : {}),
+    ...(opts.selection?.fallback ? { fallback: opts.selection.fallback } : {}),
+    run,
+  };
+  ROUTERS.set(run, router);
+  return router;
 }

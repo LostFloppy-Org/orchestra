@@ -5,7 +5,11 @@ import { existsSync, mkdtempSync, openSync, readdirSync, readFileSync, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { claudeRunner, preflight, type Runner } from './agent.ts';
+import { detectAll, realDetectDeps } from './runtimes/detect.ts';
+import { adapterMap, productionAdapters } from './runtimes/registry.ts';
 import { createRouter } from './runtimes/router.ts';
+import { readSnapshot, selectRuntimes, writeSnapshot, type Selection } from './runtimes/select.ts';
+import type { DetectResult, DetectStatus, RuntimeId } from './runtimes/types.ts';
 import { approveTask } from './approve.ts';
 import { importGrades, readBenchRows, renderCalibration, renderCalibrationByMode, storeCalibration, storeCalibrationByMode, writeSample } from './calibration.ts';
 import { ABLATION_ARMS, SINGLE_SESSION_ARM, ablationTable, defaultReference, loadArms, referenceError, renderAblationTable, summarize, renderSummary, runBench, verifyOracles } from './bench.ts';
@@ -105,11 +109,61 @@ Usage:
 Env: ORCHESTRA_RUNNER=fake uses the simulator instead of real Claude sessions.
      ORCHESTRA_SANDBOX_DETECT=none|srt|claude|docker overrides sandbox detection (tests and CI).`;
 
-// Every caller (run, resume, evolve, bench, ablation, scorer) gets a router-backed runner (W8).
+const DETECT_STATUSES: DetectStatus[] = ['available', 'logged-out', 'unknown-auth', 'too-old', 'absent'];
+
+// Which runtimes are installed and logged in (W8 phase 3). ORCHESTRA_RUNTIME_DETECT overrides detection for
+// tests and CI (`none`, or a comma list of `id` or `id=status`); ORCHESTRA_RUNNER=fake skips it, since the
+// simulator stands in for claude-code. Real detection is PATH, --version and a local auth check: no model call.
+export function detectRuntimes(store: Store | null, env: Record<string, string | undefined> = process.env): DetectResult[] {
+  const checkedAt = new Date().toISOString();
+  const forced = env.ORCHESTRA_RUNTIME_DETECT;
+  let results: DetectResult[];
+  if (forced !== undefined) {
+    results = forced === 'none' ? [] : forced.split(',').map((s) => s.trim()).filter(Boolean).map((item) => {
+      const [id, status = 'available'] = item.split('=');
+      if (!DETECT_STATUSES.includes(status as DetectStatus)) die(`ORCHESTRA_RUNTIME_DETECT: unknown status "${status}" for ${id} (one of: ${DETECT_STATUSES.join(', ')})`);
+      return { runtime: id as RuntimeId, status: status as DetectStatus, checkedAt };
+    });
+  } else if (env.ORCHESTRA_RUNNER === 'fake') {
+    results = [{ runtime: 'claude-code', status: 'available', checkedAt }];
+  } else {
+    results = detectAll(productionAdapters(), realDetectDeps(env));
+  }
+  if (store?.exists()) {
+    // Keep doctor's last probe while the runtime and its version are unchanged.
+    const old = readSnapshot(store.dir) ?? [];
+    results = results.map((r) => {
+      const prev = old.find((o) => o.runtime === r.runtime && o.version === r.version && o.probe);
+      return prev ? { ...r, probe: prev.probe } : r;
+    });
+    writeSnapshot(store.dir, results);
+  }
+  return results;
+}
+
+let selected: Selection | undefined;
+
+// Run-start selection, once per process: detection plus config give the primary runtime. Skipped runtimes
+// and a fallback are logged once. Nothing usable: exit 1 with the fix hints, before any agent call.
+function selection(store: Store): Selection {
+  if (selected) return selected;
+  try {
+    selected = selectRuntimes(store.config(), detectRuntimes(store), productionAdapters());
+  } catch (err) {
+    die((err as Error).message);
+  }
+  for (const s of selected.skipped) console.error(`orchestra: ${s.runtime} ${s.status}, skipped${s.hint ? ` (${s.hint})` : ''}`);
+  if (selected.fallback) console.error(`orchestra: primary ${selected.fallback.from} is ${selected.fallback.reason}; using ${selected.primary} for this run`);
+  return selected;
+}
+
+// Every caller (run, resume, evolve, bench, ablation, scorer) gets a router-backed runner (W8). The conductor
+// reuses this router (routerOf) rather than wrapping it again.
 function runner(store: Store): Runner {
   const base = process.env.ORCHESTRA_RUNNER === 'fake' ? fakeRunner({ stepMs: Number(process.env.ORCHESTRA_FAKE_STEP_MS ?? 150) }) : claudeRunner;
+  const sel = selection(store);
   try {
-    return createRouter(store.config(), { 'claude-code': base }).run;
+    return createRouter(store.config(), { [sel.primary]: base }, adapterMap(productionAdapters()), { selection: sel }).run;
   } catch (err) {
     die((err as Error).message);
   }

@@ -230,3 +230,25 @@ test('router: no transient retry when under a second of the timeout is left', as
   await r.run(fakeReq({ timeoutMs: 10_000 }));
   assert.equal(calls, 1);
 });
+
+test('selection sets primary, version and fallback on the router', async () => {
+  const { makeFakeAdapter } = await import('../src/runtimes/fake.ts');
+  const { adapterMap } = await import('../src/runtimes/registry.ts');
+  const seen: string[] = [];
+  const r = createRouter({}, { fake: async (q) => (seen.push(q.model), { ok: true, text: 'x', costUsd: 0, turns: 1, durationMs: 1 }) }, adapterMap([makeFakeAdapter()]), {
+    selection: { primary: 'fake', version: '9.9.9', order: ['fake'], skipped: [], fallback: { from: 'claude-code', reason: 'logged-out' } },
+  });
+  assert.equal(r.primary, 'fake');
+  assert.equal(r.version, '9.9.9');
+  assert.deepEqual(r.fallback, { from: 'claude-code', reason: 'logged-out' });
+  await r.run({ role: 'worker', prompt: 'p', system: 's', cwd: '.', model: 'm', budgetUsd: 1 });
+  assert.deepEqual(seen, ['m']);
+});
+
+test('routerOf returns the router for its run function and undefined for a plain runner', async () => {
+  const { routerOf } = await import('../src/runtimes/router.ts');
+  const plain = async () => ({ ok: true, text: '', costUsd: 0, turns: 0, durationMs: 0 });
+  const r = createRouter({}, { 'claude-code': plain });
+  assert.equal(routerOf(r.run), r);
+  assert.equal(routerOf(plain), undefined);
+});

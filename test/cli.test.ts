@@ -185,3 +185,18 @@ test('run refuses before any agent call when no runtime is usable, and logs skip
   assert.equal(ok.status, 0, ok.stderr);
   assert.equal(runs(), 1);
 });
+
+test('doctor via the CLI with ORCHESTRA_RUNTIME_DETECT=none exits 1 and prints the install hint', async () => {
+  const { spawnSync } = await import('node:child_process');
+  const { tempRepo } = await import('./helpers.ts');
+  const store = tempRepo();
+  const cli = join(PACKAGE_ROOT, 'bin', 'orchestra.ts');
+  const doc = (detect: string) => spawnSync(process.execPath, [cli, 'doctor'], { cwd: store.root, encoding: 'utf8', timeout: 30000, env: { ...process.env, ORCHESTRA_RUNTIME_DETECT: detect } });
+  const none = doc('none');
+  assert.equal(none.status, 1, none.stdout + none.stderr);
+  assert.match(none.stdout, /Fix: install Claude Code/);
+  const ok = doc('claude-code');
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /primary: claude-code/);
+  assert.match(ok.stdout, /probe skipped/);
+});

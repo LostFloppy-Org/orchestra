@@ -7,9 +7,10 @@ import { join } from 'node:path';
 import { claudeRunner, preflight, type Runner } from './agent.ts';
 import { detectAll, realDetectDeps } from './runtimes/detect.ts';
 import { adapterMap, productionAdapters } from './runtimes/registry.ts';
+import { guardSandbox } from './runtimes/guard-sandbox.ts';
 import { createRouter } from './runtimes/router.ts';
 import { readSnapshot, selectRuntimes, writeSnapshot, type Selection } from './runtimes/select.ts';
-import type { DetectResult, DetectStatus, RuntimeId } from './runtimes/types.ts';
+import type { DetectResult, DetectStatus, RuntimeAdapter, RuntimeId } from './runtimes/types.ts';
 import { approveTask } from './approve.ts';
 import { importGrades, readBenchRows, renderCalibration, renderCalibrationByMode, storeCalibration, storeCalibrationByMode, writeSample } from './calibration.ts';
 import { ABLATION_ARMS, SINGLE_SESSION_ARM, ablationTable, defaultReference, loadArms, referenceError, renderAblationTable, summarize, renderSummary, runBench, verifyOracles } from './bench.ts';
@@ -226,7 +227,7 @@ export function detectTestCommand(root: string): string | null {
 
 const SANDBOX_MODES = ['auto', 'srt', 'claude', 'docker', 'off'];
 
-interface SandboxProbe {
+export interface SandboxProbe {
   backend: SandboxBackend; // what `auto` would pick
   srt: boolean;
   claude: boolean; // Claude Code's built-in sandbox can run
@@ -275,6 +276,25 @@ export function resolveSandbox(
     return { backend: null, unattended };
   }
   return { backend: probe.backend, unattended };
+}
+
+// Spec section 7: a primary runtime without a verified guard hook runs only inside srt or docker. A new run
+// gets one turned on automatically; a resume must name it (--sandbox srt|docker), so the stored isolation
+// check still applies. Returns the isolation to use, or the refusal text.
+export function guardedIsolation<T extends { backend: 'srt' | 'claude' | 'docker' | null }>(
+  sel: Pick<Selection, 'primary'>,
+  iso: T,
+  probe: SandboxProbe,
+  opts: { resume?: boolean; adapters?: RuntimeAdapter[] } = {},
+): { iso: T; log?: string } | { refuse: string } {
+  const adapter = (opts.adapters ?? productionAdapters()).find((a) => a.id === sel.primary);
+  const guard = adapter?.capabilities.guard ?? 'none';
+  if (opts.resume && guard !== 'hook' && iso.backend === null) {
+    return { refuse: `${sel.primary} has no verified guard, and this run has no sandbox. Resume with --sandbox srt or --sandbox docker.` };
+  }
+  const g = guardSandbox(sel.primary, guard, iso.backend, probe);
+  if ('refuse' in g) return g;
+  return { iso: { ...iso, backend: g.backend }, ...(g.log ? { log: g.log } : {}) };
 }
 
 const ISOLATION_FLAGS = ['--sandbox', '--sandbox-image', '--sandbox-network', '--gvisor', '--unattended'];
@@ -342,7 +362,7 @@ async function cmdRun(args: string[]): Promise<void> {
   const goal = goalFromArgs(args);
   if (!goal) die('Usage: orchestra run "<goal>"');
   const store = storeOrDie();
-  const iso = resolveSandbox(args);
+  let iso = resolveSandbox(args);
 
   if (detach) {
     const log = store.path('daemon.log');
@@ -359,6 +379,10 @@ async function cmdRun(args: string[]): Promise<void> {
     return;
   }
 
+  const guarded = guardedIsolation(selection(store), iso, probeSandbox());
+  if ('refuse' in guarded) die(guarded.refuse);
+  if (guarded.log) console.error(guarded.log);
+  iso = guarded.iso;
   const r = runner(store);
   const run = await drive(store, { serve: withWeb }, (onUpdate) => runGoal({
     store,
@@ -460,6 +484,8 @@ async function cmdResume(args: string[]): Promise<void> {
   } catch (e) {
     die((e as Error).message);
   }
+  const guarded = guardedIsolation(selection(store), { backend: iso.sandbox?.backend ?? null }, probeSandbox(), { resume: true });
+  if ('refuse' in guarded) die(`resume refused: ${guarded.refuse}`);
   if (iso.warning) {
     console.error(`orchestra: warning: ${iso.warning}`);
     store.event({ t: Date.now(), run: runId, kind: 'log', msg: `Resume isolation: ${iso.warning}` });

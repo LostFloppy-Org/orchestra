@@ -5,8 +5,8 @@
 
 import { extractJson, type AgentRequest, type AgentResult, type Runner } from '../agent.ts';
 import { PROVIDER_ALIASES } from '../models.ts';
-import { claudeCode } from './claude-code.ts';
 import { PRICES, priceFor, type PriceTable } from './prices.ts';
+import { adapterMap, DEFAULT_ORDER, productionAdapters } from './registry.ts';
 import { validate } from './schema.ts';
 import type { RuntimeAdapter, RuntimeId } from './types.ts';
 import { addUsage } from './usage.ts';
@@ -18,7 +18,7 @@ export interface RuntimeRouter {
 
 export interface RouterConfig {
   provider?: string; // legacy key: 'claude'
-  runtimes?: { order?: string[]; retries?: boolean | Partial<Record<string, boolean>> };
+  runtimes?: { order?: string[] | 'auto'; disabled?: string[]; retries?: boolean | Partial<Record<string, boolean>> };
   budgets?: { unpriced?: Partial<UnpricedCaps> };
 }
 
@@ -40,7 +40,7 @@ const MAX_RETRIES = 2;
 const MIN_RETRY_USD = 0.01;
 
 type Adapters = Partial<Record<RuntimeId, RuntimeAdapter>>;
-const DEFAULT_ADAPTERS = (): Adapters => ({ 'claude-code': claudeCode });
+const DEFAULT_ADAPTERS = (): Adapters => adapterMap(productionAdapters());
 
 function toRuntime(name: string, known: string[]): RuntimeId {
   const id = Object.hasOwn(PROVIDER_ALIASES, name) ? PROVIDER_ALIASES[name] : name;
@@ -48,14 +48,20 @@ function toRuntime(name: string, known: string[]): RuntimeId {
   return id as RuntimeId;
 }
 
-// Primary runtime: `runtimes.order[0]` if set, else the legacy `provider` key, else claude-code.
-export function primaryRuntime(cfg: RouterConfig, known: string[] = ['claude-code']): RuntimeId {
+// Configured runtime order: `runtimes.order` (a list, or "auto" for the default preference order), else the
+// legacy `provider` key, else "auto". Unknown names throw the long-standing provider error.
+export function configuredOrder(cfg: RouterConfig, known: string[] = ['claude-code'], auto: string[] = DEFAULT_ORDER): RuntimeId[] {
   const order = cfg.runtimes?.order;
-  if (order !== undefined && !Array.isArray(order)) throw new Error('runtimes.order must be a list of runtime names, for example ["claude-code"]');
-  const first = order?.[0];
-  if (first !== undefined) return toRuntime(first, known);
-  if (cfg.provider !== undefined) return toRuntime(cfg.provider, known);
-  return 'claude-code';
+  if (order !== undefined && order !== 'auto' && !Array.isArray(order)) throw new Error('runtimes.order must be a list of runtime names, for example ["claude-code"], or "auto"');
+  if (Array.isArray(order) && order.length) return order.map((n) => toRuntime(n, known));
+  if (order !== 'auto' && cfg.provider !== undefined) return [toRuntime(cfg.provider, known)];
+  const ids = auto.filter((id) => known.includes(id)) as RuntimeId[];
+  return ids.length ? ids : ['claude-code'];
+}
+
+// Primary runtime from config alone (no detection): the first configured runtime.
+export function primaryRuntime(cfg: RouterConfig, known: string[] = ['claude-code']): RuntimeId {
+  return configuredOrder(cfg, known)[0];
 }
 
 // The new retries (transient, schema repair) are off by default on claude-code so a Claude-only host keeps

@@ -101,7 +101,7 @@ test('claude probe runs the preflight call through deps and reports ok', () => {
   deps.exec = (cmd, args) => {
     deps.calls.push(`${cmd} ${args.join(' ')}`);
     if (args[0] === '--version') return ok('2.1.345 (Claude Code)');
-    assert.deepEqual(args, ['-p', 'Reply with OK', '--output-format', 'json', '--model', 'haiku', '--tools', '', '--setting-sources', 'project', '--no-session-persistence', '--max-budget-usd', '0.05']);
+    assert.deepEqual(args, ['-p', 'Reply with OK', '--output-format', 'json', '--model', 'haiku', '--tools', '', '--setting-sources', 'project', '--strict-mcp-config', '--no-session-persistence', '--max-budget-usd', '0.05']);
     return ok('{"is_error":false,"result":"OK"}');
   };
   const p = claudeCode.probe(deps);
@@ -116,6 +116,10 @@ test('claude probe reports an error result and unexpected output as not ok', () 
   };
   assert.deepEqual([mk(ok('{"is_error":true,"result":"Invalid API key"}')).ok, mk(ok('{"is_error":true,"result":"Invalid API key"}')).detail], [false, 'claude 2.1.345 (Claude Code): Invalid API key']);
   assert.equal(mk(ok('garbage')).ok, false);
+  // Budget and turn-limit errors carry `errors` and no `result` (seen on 2.1.346).
+  const capped = mk({ status: 1, stdout: '{"is_error":true,"subtype":"error_max_budget_usd","errors":["Reached maximum budget ($0.05)"]}', stderr: '' });
+  assert.deepEqual([capped.ok, capped.detail], [false, 'claude 2.1.345 (Claude Code): Reached maximum budget ($0.05)']);
+  assert.equal(mk(ok('{"is_error":true,"subtype":"error_during_execution"}')).detail, 'claude 2.1.345 (Claude Code): error_during_execution');
 });
 
 test('compareVersions orders dotted versions numerically', () => {

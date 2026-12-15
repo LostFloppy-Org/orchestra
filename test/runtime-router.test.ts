@@ -252,3 +252,12 @@ test('routerOf returns the router for its run function and undefined for a plain
   assert.equal(routerOf(r.run), r);
   assert.equal(routerOf(plain), undefined);
 });
+
+test('router: inheritMcp in config reaches every session; absent leaves the request alone', async () => {
+  const seen: AgentRequest[] = [];
+  const runner = async (q: AgentRequest) => { seen.push(q); return okResult; };
+  await createRouter({ inheritMcp: true }, { 'claude-code': runner }).run(fakeReq());
+  await createRouter({}, { 'claude-code': runner }).run(fakeReq());
+  assert.equal(seen[0].inheritMcp, true);
+  assert.equal(seen[1].inheritMcp, undefined);
+});

@@ -37,6 +37,7 @@ export interface RouterConfig {
   provider?: string; // legacy key: 'claude'
   runtimes?: { order?: string[] | 'auto'; disabled?: string[]; retries?: boolean | Partial<Record<string, boolean>> };
   budgets?: { unpriced?: Partial<UnpricedCaps> };
+  inheritMcp?: boolean; // let sessions load the user's and the repo's MCP servers
 }
 
 export interface UnpricedCaps {
@@ -185,7 +186,7 @@ export function createRouter(cfg: RouterConfig, runners: Partial<Record<RuntimeI
   };
 
   const run = async (original: AgentRequest): Promise<AgentResult> => {
-    let req = capped(original);
+    let req = capped(cfg.inheritMcp ? { ...original, inheritMcp: true } : original);
     if (!req.schema) return once(req);
     if (prompted) req = { ...req, prompt: req.prompt + schemaPrompt(req.schema) };
     const first = structure(await once(req));

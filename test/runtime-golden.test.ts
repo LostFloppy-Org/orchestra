@@ -40,6 +40,7 @@ export const GOLDEN_CASES: Array<{ name: string; req: AgentRequest }> = [
   },
   { name: 'sandbox-claude', req: { ...base, sandbox: { policy, backend: 'claude' } } },
   { name: 'sandbox-srt', req: { ...base, sandbox: { policy, backend: 'srt', settingsDir: SETTINGS_DIR } } },
+  { name: 'inherit-mcp', req: { ...base, inheritMcp: true } },
   { name: 'sandbox-docker', req: { ...base, sandbox: { policy, backend: 'docker', docker: { image: 'orchestra-worker:test', network: 'none' } } } },
 ];
 

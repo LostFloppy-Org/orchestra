@@ -60,6 +60,7 @@ function argv(req: AgentRequest): string[] {
     '--max-budget-usd',
     String(req.budgetUsd),
     '--no-session-persistence',
+    ...(req.inheritMcp ? [] : ['--strict-mcp-config']),
     // Isolation: skip the user's personal plugins and hooks; only the repo's project settings apply.
     '--setting-sources',
     'project,local',
@@ -174,7 +175,9 @@ function detect(deps: DetectDeps): DetectResult {
   return { runtime: 'claude-code', status: authStatus(deps), path, ...(version ? { version } : {}), checkedAt };
 }
 
-// One tiny headless call, capped at $0.05 on the cheapest model: the same argv as preflight() in agent.ts.
+// One tiny headless call, capped at $0.05 on the cheapest model. --strict-mcp-config keeps the user's MCP
+// servers out: `--tools ''` drops only built-in tools, and when many servers connected in time their tool
+// schemas added over 100k tokens, which passed the cap on a cold prompt cache (2.1.346).
 function probe(deps: DetectDeps): ProbeResult {
   const at = deps.now().toISOString();
   const v = deps.exec('claude', ['--version'], 5000);
@@ -182,12 +185,12 @@ function probe(deps: DetectDeps): ProbeResult {
   const name = v.stdout.trim();
   const p = deps.exec(
     'claude',
-    ['-p', 'Reply with OK', '--output-format', 'json', '--model', 'haiku', '--tools', '', '--setting-sources', 'project', '--no-session-persistence', '--max-budget-usd', '0.05'],
+    ['-p', 'Reply with OK', '--output-format', 'json', '--model', 'haiku', '--tools', '', '--setting-sources', 'project', '--strict-mcp-config', '--no-session-persistence', '--max-budget-usd', '0.05'],
     90_000,
   );
   try {
     const r = JSON.parse(p.stdout);
-    if (r.is_error) return { ok: false, detail: `claude ${name}: ${r.result}`, at };
+    if (r.is_error) return { ok: false, detail: `claude ${name}: ${r.errors?.join('; ') || r.result || r.subtype}`, at };
     return { ok: true, detail: `claude ${name}, headless auth OK`, at };
   } catch {
     return { ok: false, detail: `claude ${name}: unexpected output ${(p.stdout || p.stderr).slice(0, 200)}`, at };

@@ -38,6 +38,7 @@ export interface AgentRequest {
   allowedTools?: string[];
   disallowedTools?: string[];
   permissionMode?: string;
+  inheritMcp?: boolean; // absent: claude sessions load no MCP servers (--strict-mcp-config)
   logFile?: string;
   timeoutMs?: number;
   meta?: { task?: string; attempt?: number; run?: string; variant?: 'a' | 'b' | `s${number}` }; // a/b: contrastive pair, sN: best-of-n sample

@@ -60,6 +60,7 @@ function argv(req: AgentRequest): string[] {
     '--max-budget-usd',
     String(req.budgetUsd),
     '--no-session-persistence',
+    ...(req.inheritMcp ? [] : ['--strict-mcp-config']),
     // Isolation: skip the user's personal plugins and hooks; only the repo's project settings apply.
     '--setting-sources',
     'project,local',

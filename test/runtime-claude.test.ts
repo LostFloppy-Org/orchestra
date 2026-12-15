@@ -71,3 +71,9 @@ test('import: runtime modules load as the entry module', () => {
     assert.equal(r.status, 0, `${mod}: ${r.stderr}`);
   }
 });
+
+test('claude argv: no MCP servers unless the request inherits them', () => {
+  const req = { role: 'worker', prompt: 'p', system: 's', cwd: '.', model: 'sonnet', budgetUsd: 1 } as const;
+  assert.ok(claudeCode.argv(req).includes('--strict-mcp-config'));
+  assert.ok(!claudeCode.argv({ ...req, inheritMcp: true }).includes('--strict-mcp-config'));
+});

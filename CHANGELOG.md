@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Claude Code sessions (planner, workers, judges and `orchestra doctor`'s probe) now start with no MCP servers (`--strict-mcp-config`). Before, they loaded the user's MCP servers and claude.ai connectors, whose tool schemas added 110k to 129k tokens per session on a host with 16 connectors and gave agents the user's mail and drive tools. `orchestra doctor` failed intermittently because of this: on a cold prompt cache the probe passed its $0.05 cap. Set `inheritMcp: true` in `.orchestra/config.json` to load MCP servers again.
 - `orchestra run` and `orchestra resume` now refuse before any agent call when Claude Code is logged out or older than 2.1.310, and print the fix (`run: claude auth login`, or `update Claude Code to 2.1.310 or later`). Before, the run started and every session failed. API key, Bedrock and Vertex users whose `claude auth status` reports not logged in are not refused. Run start also spends about 0.2 to 0.4 seconds on detection.
 - The conductor reuses the runtime router the CLI hands it instead of wrapping it in a second router, which on runtimes with retries on would have applied retries and the schema prompt twice. No change on Claude Code, where those retries are off.
 

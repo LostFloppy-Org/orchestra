@@ -263,6 +263,7 @@ export interface ProjectConfig {
   allowedTools: string[];
   disallowedTools: string[];
   permissionMode: string;
+  inheritMcp?: boolean; // absent or false: claude sessions load no MCP servers (--strict-mcp-config)
   runBudgetUsd: number;
   judgeTiers: {
     enabled: boolean; // cheap judge first, escalate to the harness judge model when not decisive
